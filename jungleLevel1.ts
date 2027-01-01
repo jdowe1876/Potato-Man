@@ -847,8 +847,24 @@ export function renderJungleLevel1(
   drawBackgroundWildlife(ctx, state.cameraX, width, timeSec);
 
   ctx.translate(-state.cameraX, 0);
-
-  // Flowing waterfall & streams in ground gaps
+  const treeArt = getJungleTreeArt();
+  if (treeArt) {
+    for (const vine of state.vines) {
+      if (vine.id === 'vine_gap_2') continue;
+      const mirrored = vine.id === 'vine_canopy_high' ||
+        vine.id === 'vine_treehouse_route';
+      const u = vine.id === 'vine_gap_1' ? 0.45 : 0.65;
+      const h = (JUNGLE_GROUND_Y + 8 - vine.anchorY) / 0.68;
+      const w = h * treeArt.naturalWidth / treeArt.naturalHeight;
+      const x = vine.anchorX - w * (mirrored ? 1 - u : u);
+      const y = vine.anchorY - h * 0.30;
+      ctx.save();
+      ctx.translate(x + (mirrored ? w : 0), y);
+      if (mirrored) ctx.scale(-1, 1);
+      ctx.drawImage(treeArt, 0, 0, w, h);
+      ctx.restore();
+    }
+  }  // Flowing waterfall & streams in ground gaps
   for (const [gx, gw] of [
     [760, 160],
     [2820, 220],
