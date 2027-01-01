@@ -1,5 +1,5 @@
 // World 2 -> World 3 Animated Hanging Vine Transition (Phase 2 Fix)
-// Modular canvas & state helper for the post-boss doorway and climbable hanging vine
+// Modular canvas & state helper for the naturally revealed climbable hanging vine
 // in Building Boss (World 2, Level 4) leading into Tanglewood Jungle (world3_level1).
 
 import type {HeroKind} from './levelData';
@@ -8,10 +8,7 @@ import {drawHeroHat} from './progression';
 import type {SpriteRenderer} from './SpriteRenderer';
 
 export const VINE_TRANSITION = {
-  // Positioned on the right-side plaza clear of the defeated boss & victory banner
-  doorX: 1132,
-  doorW: 118,
-  doorH: 212,
+  // Positioned on the right-side plaza clear of the defeated boss & victory banner; no doorway.
   vineAnchorX: 1191,
   vineTopY: 132,
   vineBottomY: 638,
@@ -188,54 +185,11 @@ export function drawBossVineTransition(
 
   const reveal = Math.max(0.05, Math.min(1, state.revealProgress));
   const sway = Math.sin(state.timeSec * 2.4) * 10 * reveal;
-  const doorBottom = floorY;
-  const doorTop = doorBottom - VINE_TRANSITION.doorH * reveal;
-  const vineStartY = VINE_TRANSITION.vineTopY;
+  const vineStartY = -vineCameraLift(state);
 
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-
-  // 1. Jungle-covered doorway frame behind the defeated Building Boss
-  ctx.fillStyle = '#2d472c';
-  ctx.strokeStyle = '#2d2822';
-  ctx.lineWidth = 3.5;
-  ctx.beginPath();
-  ctx.roundRect(
-    VINE_TRANSITION.doorX,
-    doorTop,
-    VINE_TRANSITION.doorW,
-    doorBottom - doorTop,
-    [54, 54, 4, 4],
-  );
-  ctx.fill();
-  ctx.stroke();
-
-  // Warm emerald canopy glow inside doorway
-  const glow = ctx.createRadialGradient(
-    VINE_TRANSITION.vineAnchorX,
-    (doorTop + doorBottom) * 0.5,
-    12,
-    VINE_TRANSITION.vineAnchorX,
-    (doorTop + doorBottom) * 0.5,
-    110,
-  );
-  glow.addColorStop(0, 'rgba(182, 236, 134, 0.72)');
-  glow.addColorStop(1, 'rgba(45, 71, 44, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(VINE_TRANSITION.doorX + 4, doorTop + 4, VINE_TRANSITION.doorW - 8, doorBottom - doorTop - 8);
-
-  // Leafy framing clusters around the doorway
-  ctx.fillStyle = '#579c49';
-  for (let i = 0; i < 6; i++) {
-    const t = i / 5;
-    const lx = VINE_TRANSITION.doorX + t * VINE_TRANSITION.doorW;
-    const ly = doorTop + Math.sin(t * Math.PI) * -14;
-    ctx.beginPath();
-    ctx.ellipse(lx, ly, 20, 11, (t - 0.5) * 0.7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
 
   // 2. Animated climbable hanging vine
   const ax = VINE_TRANSITION.vineAnchorX;
@@ -263,20 +217,21 @@ export function drawBossVineTransition(
   }
 
   // Subtle prompt pill while vine is waiting to be climbed
-  if (state.phase === 'available' && reveal > 0.65) {
+  if (state.phase === 'available' && reveal > 0.85) {
+    const promptY = floorY - 245;
     const bob = Math.sin(state.timeSec * 4.2) * 4;
     ctx.fillStyle = '#fffaf0';
     ctx.strokeStyle = '#2d2822';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.roundRect(ax - 106, doorTop - 44 + bob, 212, 30, 12);
+    ctx.roundRect(ax - 106, promptY + bob, 212, 30, 12);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#2d5a27';
     ctx.font = '700 13px "Fredoka", "Comic Sans MS", cursive';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Climb Vine ↑ / JUMP', ax, doorTop - 29 + bob);
+    ctx.fillText('Climb Vine ↑ / JUMP', ax, promptY + 15 + bob);
   }
 
   // Clouds drift downward as the camera follows the ascent.

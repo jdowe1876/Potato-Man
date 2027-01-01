@@ -543,6 +543,16 @@ function drawJungleParallaxLayers(
   ctx.restore();
 }
 
+let jungleMonkeyArt: HTMLImageElement | null = null;
+function getJungleMonkeyArt(): HTMLImageElement | null {
+  if (typeof Image === 'undefined') return null;
+  if (jungleMonkeyArt === null) {
+    jungleMonkeyArt = new Image();
+    jungleMonkeyArt.src = './assets/jungle_monkey.png';
+  }
+  return jungleMonkeyArt.complete && jungleMonkeyArt.naturalWidth > 0 ? jungleMonkeyArt : null;
+}
+
 function drawBackgroundWildlife(
   ctx: CanvasRenderingContext2D,
   cameraX: number,
@@ -554,10 +564,39 @@ function drawBackgroundWildlife(
   ctx.lineJoin = 'round';
 
   // Decorative animated monkeys hanging/swaying in the upper background canopy
-  const monkeyAnchors = [620, 1680, 2940, 3960];
+  const monkeyAnchors = [480, 1520, 2680, 3660];
+  const monkeyArt = getJungleMonkeyArt();
   for (let i = 0; i < monkeyAnchors.length; i++) {
     const mx = monkeyAnchors[i] - cameraX * 0.72;
     if (mx < -90 || mx > width + 90) continue;
+    if (monkeyArt) {
+      // Swing like a pendulum, rotating around the raised hand, not the body's center.
+      const vineLength = 105 + (i % 2) * 22;
+      const theta = Math.sin(timeSec * 1.85 + i * 1.7) * .26;
+      const hx = mx + Math.sin(theta) * vineLength;
+      const hy = Math.cos(theta) * vineLength;
+      ctx.strokeStyle = '#416e32';
+      ctx.lineWidth = 4.4;
+      ctx.beginPath();
+      ctx.moveTo(mx, 0);
+      ctx.lineTo(hx, hy);
+      ctx.stroke();
+      for (let l = 1; l <= 3; l++) {
+        const t = l / 4;
+        drawJungleLeaf(ctx, mx + (hx - mx) * t, hy * t, 13, l % 2 ? -.35 : Math.PI + .35, '#73a35a');
+      }
+      const artH = 124 + (i % 2) * 7;
+      const artW = artH * monkeyArt.naturalWidth / monkeyArt.naturalHeight;
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.rotate(-theta);
+      // Flip alternate instances; keep the gripping fist at the vine end.
+      if (i % 2) ctx.scale(-1, 1);
+      ctx.drawImage(monkeyArt, -artW * .79, -artH * .025, artW, artH);
+      ctx.restore();
+      continue;
+    }
+    // Preserve the original decorative drawing as an offline/missing-image fallback.
     const sway = Math.sin(timeSec * 1.9 + i * 1.7) * 16;
     const my = 122 + Math.abs(Math.cos(timeSec * 1.9 + i * 1.7)) * 10;
 
