@@ -36,7 +36,6 @@ import {
   LevelMusicSlot,
 } from './customAudioManager';
 import {
-  createDefaultSave,
   exportSaveCode,
   loadSave,
   parseSaveCode,
@@ -2032,86 +2031,6 @@ export default function App() {
     selectedHatRef.current = updated.selectedHat;
     setProgress(updated);
   };
-  const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
-  const [saveCodeText, setSaveCodeText] = useState('');
-  const [saveStatusMsg, setSaveStatusMsg] = useState<string | null>(null);
-  const [pendingImportedSave, setPendingImportedSave] =
-    useState<PotatoSketchSaveV1 | null>(null);
-
-  const buildCurrentSaveSnapshot = useCallback((): PotatoSketchSaveV1 => {
-    const existing = loadSave();
-    return {
-      ...createDefaultSave(),
-      ...existing,
-      version: 1,
-      updatedAt: Date.now(),
-      selectedHero: selectedHeroRef.current,
-      unlockedLevel: unlockedRegularLevelRef.current,
-      totalStars: walletBalance,
-      secretFlags: Object.entries(secretFlagsRef.current)
-        .filter(([, found]) => Boolean(found))
-        .map(([k]) => k),
-      world2SewerFound: loadWorld2SewerFound(),
-      muted: sfxMutedRef.current && musicMuted,
-    };
-  }, [musicMuted, walletBalance]);
-
-  const handleOpenSaveModal = useCallback(() => {
-    gameAudio.playCrispClick();
-    setPendingImportedSave(null);
-    setSaveStatusMsg(null);
-    setSaveCodeText(exportSaveCode(buildCurrentSaveSnapshot()));
-    setIsSaveModalOpen(true);
-  }, [buildCurrentSaveSnapshot]);
-
-  const handleCopySaveCode = useCallback(async () => {
-    const code = exportSaveCode(buildCurrentSaveSnapshot());
-    setSaveCodeText(code);
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(code);
-        setSaveStatusMsg('Copied PS1 save code to clipboard.');
-        return;
-      }
-    } catch {
-      // Fall through to manual copy message on iPad Safari
-    }
-    setSaveStatusMsg('Select the box below and tap Copy.');
-  }, [buildCurrentSaveSnapshot]);
-
-  const handlePreviewSaveCode = useCallback(() => {
-    const result = parseSaveCode(saveCodeText);
-    if (!result.ok) {
-      setPendingImportedSave(null);
-      setSaveStatusMsg(result.error);
-      return;
-    }
-    setPendingImportedSave(result.save);
-    setSaveStatusMsg(null);
-  }, [saveCodeText]);
-
-  const handleApplyImportedSave = useCallback(() => {
-    if (!pendingImportedSave) return;
-    persistSave(pendingImportedSave);
-    setSelectedHero(pendingImportedSave.selectedHero);
-    selectedHeroRef.current = pendingImportedSave.selectedHero;
-    const clampedUnlock = clamp(
-      pendingImportedSave.unlockedLevel,
-      1,
-      TOTAL_REGULAR_LEVELS,
-    );
-    setUnlockedRegularLevel(clampedUnlock);
-    unlockedRegularLevelRef.current = clampedUnlock;
-    saveWorld2SewerFound(pendingImportedSave.world2SewerFound);
-    setHudSewerFound(pendingImportedSave.world2SewerFound);
-    setMusicMuted(pendingImportedSave.muted);
-    setSfxMuted(pendingImportedSave.muted);
-    sfxMutedRef.current = pendingImportedSave.muted;
-    gameAudio.setMuted(pendingImportedSave.muted);
-    customAudioManager.setMuted(pendingImportedSave.muted);
-    setPendingImportedSave(null);
-    setSaveStatusMsg('Save loaded! Progress updated on this device.');
-  }, [pendingImportedSave]);  
   const resetRewardsUI = useCallback(() => {
     resetRunRewards(rewardsRef.current);
     setHudStarPowerCount(0);
@@ -2237,6 +2156,76 @@ export default function App() {
     loadWorld2SewerFound,
   );
   const [hudSecretToast, setHudSecretToast] = useState<string | null>(null);
+
+  const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
+  const [saveCodeText, setSaveCodeText] = useState('');
+  const [saveStatusMsg, setSaveStatusMsg] = useState<string | null>(null);
+  const [pendingImportedSave, setPendingImportedSave] =
+    useState<PotatoSketchSaveV1 | null>(null);
+
+  const buildCurrentSaveSnapshot = useCallback((): PotatoSketchSaveV1 => {
+    const existing = loadSave();
+    return {
+      ...existing,
+      version: 1,
+      updatedAt: Date.now(),
+      selectedHero: selectedHeroRef.current,
+      unlockedLevel: unlockedRegularLevelRef.current,
+      totalStars: existing.totalStars,
+      secretFlags: Object.entries(secretFlagsRef.current)
+        .filter(([, found]) => Boolean(found))
+        .map(([k]) => k),
+      world2SewerFound: loadWorld2SewerFound(),
+      muted: sfxMutedRef.current && musicMuted,
+    };
+  }, [musicMuted]);
+
+  const handleOpenSaveModal = useCallback(() => {
+    gameAudio.playCrispClick();
+    setPendingImportedSave(null);
+    setSaveStatusMsg(null);
+    setSaveCodeText(exportSaveCode(buildCurrentSaveSnapshot()));
+    setIsSaveModalOpen(true);
+  }, [buildCurrentSaveSnapshot]);
+
+  const handleCopySaveCode = useCallback(async () => {
+    const code = exportSaveCode(buildCurrentSaveSnapshot());
+    setPendingImportedSave(null);
+    setSaveCodeText(code);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+        setSaveStatusMsg('Copied PS1 save code to clipboard.');
+        return;
+      }
+    } catch {
+      // Fall through to manual copy message on iPad Safari
+    }
+    setSaveStatusMsg('Select the code in the box and tap Copy.');
+  }, [buildCurrentSaveSnapshot]);
+
+  const handlePreviewSaveCode = useCallback(() => {
+    const result = parseSaveCode(saveCodeText);
+    if (result.ok === false) {
+      setPendingImportedSave(null);
+      setSaveStatusMsg(result.error);
+      return;
+    }
+    setPendingImportedSave(result.save);
+    setSaveStatusMsg(null);
+  }, [saveCodeText]);
+
+  const handleApplyImportedSave = useCallback(() => {
+    if (!pendingImportedSave) return;
+    try {
+      persistSave(pendingImportedSave, buildCurrentSaveSnapshot());
+      // Reload only after every storage write succeeds; this reinitializes wallet,
+      // progress, hero, and audio state from the saved keys.
+      window.location.reload();
+    } catch {
+      setSaveStatusMsg('Unable to save on this device. No reload was attempted. Try copying your current code first.');
+    }
+  }, [pendingImportedSave, buildCurrentSaveSnapshot]);
 
   // Smooth Web Audio GainNode ducking factor for default BGM (e.g. Level 4 boss music)
   const [bgmDuckFactor, setBgmDuckFactor] = useState<number>(1.0);
@@ -12764,7 +12753,7 @@ export default function App() {
       )}
       {isSaveModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md rounded-xl border border-amber-400/40 bg-slate-900 p-5 text-white shadow-xl">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-xl border border-amber-400/40 bg-slate-900 p-5 text-white shadow-xl">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-lg font-bold">Save / Sync Code</h2>
               <button
@@ -12782,7 +12771,14 @@ export default function App() {
 
             <textarea
               value={saveCodeText}
-              onChange={(e) => setSaveCodeText(e.target.value)}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              onChange={(e) => {
+                setSaveCodeText(e.target.value);
+                setPendingImportedSave(null);
+                setSaveStatusMsg(null);
+              }}
               rows={4}
               className="mb-3 w-full rounded-lg border border-slate-700 bg-slate-950 p-2 font-mono text-xs text-amber-200"
             />
@@ -12819,7 +12815,7 @@ export default function App() {
 
             {pendingImportedSave && (
               <div className="mt-3 rounded-lg border border-emerald-500/40 bg-emerald-950/40 p-2.5 text-xs text-emerald-100">
-                Ready to load: Hero <strong>{pendingImportedSave.selectedHero}</strong>, Level{' '}
+                This will replace the corresponding saved progress on this device. Ready to load: Hero <strong>{pendingImportedSave.selectedHero}</strong>, Level{' '}
                 <strong>{pendingImportedSave.unlockedLevel}</strong>, Stars{' '}
                 <strong>{pendingImportedSave.totalStars}</strong>.
               </div>
