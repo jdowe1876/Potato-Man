@@ -43,6 +43,7 @@ import {
   persistSave,
   PotatoSketchSaveV1,
 } from './saveManager';
+import {
   ASSETS_MANIFEST,
   BAKERY_DOOR_SPRITE_CONFIG,
   BRAWLER_PILLAR_SPRITE_CONFIG,
