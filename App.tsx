@@ -120,6 +120,10 @@ import {
   WORLD2_LEVEL4_STAGE_ID,
 } from './buildingBoss';
 import {
+  activateBossVineTransition, createInitialVineTransitionState,
+  drawBossVineTransition, stepVineTransition, stepVineWalk, vineCameraLift,
+} from './world3VineTransition';
+import {
   createInitialStreetRaceState,
   drawStreetRace,
   SR_COURSE,
@@ -2151,6 +2155,11 @@ export default function App() {
   hudClimbPhaseRef.current = hudClimbPhase;
   // World 2 — Level 4: Building Boss (5 HP, 2 phases)
   const boss2Ref = useRef<BuildingBossState | null>(null);
+  const bossVineRef = useRef(createInitialVineTransitionState());
+  const bossVineExploringRef = useRef(false);
+  const [bossVineExploring, setBossVineExploring] = useState(false);
+  const [bossVineClimbing, setBossVineClimbing] = useState(false);
+  const jungleArrivalFadeRef = useRef(0);
   const [hudB2Hp, setHudB2Hp] = useState<number>(BB_ARENA.maxHp);
   const [hudB2Phase, setHudB2Phase] = useState<BuildingBossPhase>('intro');
   const hudB2PhaseRef = useRef<BuildingBossPhase>('intro');
@@ -3171,7 +3180,7 @@ export default function App() {
           hudClimbPhaseRef.current === 'playing' &&
           !(
             world2StageRef.current === WORLD2_LEVEL4_STAGE_ID &&
-            hudB2PhaseRef.current === 'victory'
+            hudB2PhaseRef.current === 'victory' && !bossVineExploringRef.current
           );
         if (canPause) {
           if (isHowToPlayOpenRef.current) {
@@ -3245,6 +3254,11 @@ export default function App() {
       isWorld3JungleActiveRef.current = false;
       setIsWorld3JungleActive(false);
       jungleLevel1Ref.current = null;
+      bossVineRef.current = createInitialVineTransitionState();
+      bossVineExploringRef.current = false;
+      setBossVineExploring(false);
+      setBossVineClimbing(false);
+      jungleArrivalFadeRef.current = 0;
       // Wake BOTH gameAudio & customAudioManager Web Audio contexts synchronously inside Start/Level/Retry gesture
       gameAudio.resume();
       customAudioManager.unlock({skipAutoMusic: true});
@@ -4245,6 +4259,11 @@ export default function App() {
       isWorld3JungleActiveRef.current = false;
       setIsWorld3JungleActive(false);
       jungleLevel1Ref.current = null;
+      bossVineRef.current = createInitialVineTransitionState();
+      bossVineExploringRef.current = false;
+      setBossVineExploring(false);
+      setBossVineClimbing(false);
+      jungleArrivalFadeRef.current = 0;
       gameAudio.resume();
       customAudioManager.unlock({skipAutoMusic: true});
       stopAllNaturalSfx();
@@ -5000,6 +5019,10 @@ export default function App() {
     const jungle = jungleLevel1Ref.current;
     if (isWorld3JungleActiveRef.current && jungle) {
       if (gameStateRef.current.status !== 'PLAYING' || isGameMenuOpenRef.current || isHowToPlayOpenRef.current) return;
+      if (jungleArrivalFadeRef.current > 0) {
+        jungleArrivalFadeRef.current = Math.max(0, jungleArrivalFadeRef.current - dt * 1.6);
+        return;
+      }
       const input = inputRef.current;
       const t = touchRef.current;
       const jumpHeld = Boolean(input.actions.up || spaceKeyDownRef.current || jumpKeysHeldRef.current.size > 0 || t.held.jump);
@@ -5441,6 +5464,7 @@ export default function App() {
             w2.fadeMode = 'none';
           }
         }
+        const priorVineAnim = p.animState;
         updateBuildingBoss(
           bs,
           w2,
@@ -5574,6 +5598,47 @@ export default function App() {
           },
           w.hero,
         );
+        if (bs.phase === 'victory') {
+          const vine = activateBossVineTransition(bossVineRef.current);
+          const exploring = bossVineExploringRef.current;
+          if (exploring && vine.phase === 'available') {
+            const oldX = p.x;
+            p.x = stepVineWalk(p.x, p.w, moveAxisW2, dt, BB_ARENA.left, BB_ARENA.right);
+            p.vx = (p.x - oldX) / Math.max(dt, 0.001);
+            p.vy = 0;
+            p.y = BB_ARENA.floorY - p.h;
+            p.isGrounded = true;
+            if (moveAxisW2 !== 0) p.facing = moveAxisW2 < 0 ? 'left' : 'right';
+            const action = Math.abs(p.vx) > 1 ? 'run' : 'idle';
+            p.animState = heroRenderer.getNextState(
+              priorVineAnim.currentAction === action ? priorVineAnim : {currentAction: action, currentFrame: 0, timer: 0},
+              dt,
+            );
+          }
+          const result = stepVineTransition(vine, p.x, p.y, p.w, p.h, {
+            moveLeft: exploring && moveLeftW2,
+            moveRight: exploring && moveRightW2,
+            climbUp: exploring && (jumpHeldW2 || jumpJustPressedW2),
+            interactPressed: exploring && Boolean(inputW2.actions.confirm),
+          }, dt, {
+            onClimbStart: () => {
+              setBossVineClimbing(true);
+              customAudioManager.stopBgmWorld2Level4Immediate();
+              customAudioManager.stopBuiltInImmediate();
+            },
+            onStopBossMusic: () => {
+              customAudioManager.stopBgmWorld2Level4Immediate();
+              customAudioManager.stopBuiltInImmediate();
+            },
+          });
+          bossVineRef.current = result.state;
+          if (result.shouldTransitionToWorld3 && exploring) {
+            // No second boss reward: the clear callback above already paid it once.
+            enterWorld3Level1(true);
+            return;
+          }
+          if (exploring) return;
+        }
         stepSceneRewards(w, dt);
         return;
       }
@@ -9018,6 +9083,10 @@ export default function App() {
         heroRenderer: jungle.hero === 'carrot' ? renderers.carrot : renderers.potato,
         assets, selectedHat: selectedHatRef.current,
       });
+      if (jungleArrivalFadeRef.current > 0) {
+        ctx.fillStyle = `rgba(233, 246, 218, ${jungleArrivalFadeRef.current})`;
+        ctx.fillRect(0, 0, canvasWidth / scale, 640);
+      }
       ctx.restore();
       return;
     }
@@ -9088,13 +9157,20 @@ export default function App() {
             w.shakeTimer > 0 ? (Math.random() * 2 - 1) * w.shakeAmp : 0;
           const shakeYB2 =
             w.shakeTimer > 0 ? (Math.random() * 2 - 1) * w.shakeAmp : 0;
+          const vine = bossVineRef.current;
+          const exploring = bs.phase === 'victory' && bossVineExploringRef.current;
+          const lift = exploring ? vineCameraLift(vine) : 0;
+          if (lift > 0) {
+            ctx.fillStyle = '#dcebf2';
+            ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+          }
           ctx.save();
-          ctx.translate(shakeXB2, shakeYB2);
+          ctx.translate(shakeXB2, shakeYB2 + lift);
           drawBuildingBoss(
             ctx,
             bs,
             w2,
-            w.player,
+            exploring ? {...w.player, x: -1000, isGrounded: false} : w.player,
             heroRendererB2,
             renderers.poof,
             assets,
@@ -9103,12 +9179,20 @@ export default function App() {
             w.hero,
             selectedHatRef.current,
           );
-          drawHeroRewardOverlay(ctx, w, 0, 0, canvasWidth, canvasHeight);
+          if (bs.phase === 'victory') {
+            drawBossVineTransition(ctx, vine, BB_ARENA.floorY, w.hero, heroRendererB2,
+              assets, selectedHatRef.current, exploring ? w.player : undefined);
+          }
+          if (!exploring) drawHeroRewardOverlay(ctx, w, 0, 0, canvasWidth, canvasHeight);
           if (w2.fadeAlpha > 0.01) {
             ctx.fillStyle = `rgba(250, 243, 227, ${w2.fadeAlpha})`;
             ctx.fillRect(-16, -16, canvasWidth + 32, canvasHeight + 32);
           }
           ctx.restore();
+          if (exploring && vine.fadeAlpha > 0) {
+            ctx.fillStyle = `rgba(233, 246, 218, ${vine.fadeAlpha})`;
+            ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+          }
         }
         return;
       }
@@ -10914,6 +10998,11 @@ export default function App() {
       isWorld3JungleActiveRef.current = false;
       setIsWorld3JungleActive(false);
       jungleLevel1Ref.current = null;
+      bossVineRef.current = createInitialVineTransitionState();
+      bossVineExploringRef.current = false;
+      setBossVineExploring(false);
+      setBossVineClimbing(false);
+      jungleArrivalFadeRef.current = 0;
         clearHeroStompVoice(true);
         defeatVoicePlayedForAttemptRef.current = false;
         clearBossAudioTimersAndVoices(true);
@@ -11345,6 +11434,11 @@ export default function App() {
       isWorld3JungleActiveRef.current = false;
       setIsWorld3JungleActive(false);
       jungleLevel1Ref.current = null;
+      bossVineRef.current = createInitialVineTransitionState();
+      bossVineExploringRef.current = false;
+      setBossVineExploring(false);
+      setBossVineClimbing(false);
+      jungleArrivalFadeRef.current = 0;
     clearHeroStompVoice(true);
     defeatVoicePlayedForAttemptRef.current = false;
     clearBossAudioTimersAndVoices(true);
@@ -11412,7 +11506,15 @@ export default function App() {
     customAudioManager.stopBuiltInImmediate();
     customAudioManager.setOnTitleScreen(false);
     worldRef.current = createInitialWorld(1, 0, selectedHeroRef.current);
-    jungleLevel1Ref.current = createInitialJungleLevel1State(selectedHeroRef.current, fromWorld2Boss);
+    const initialJungle = createInitialJungleLevel1State(selectedHeroRef.current, fromWorld2Boss);
+    if (fromWorld2Boss) {
+      initialJungle.platforms = [...initialJungle.platforms,
+        {id: 'arrival_branch', x: 40, y: 380, w: 160, h: 24, kind: 'branch'}];
+      initialJungle.playerY = 380 - 44;
+      initialJungle.onGround = true;
+      jungleArrivalFadeRef.current = 1;
+    }
+    jungleLevel1Ref.current = initialJungle;
     isWorld3JungleActiveRef.current = true;
     setIsWorld3JungleActive(true);
     beginWalletRun(WORLD3_STAGE_IDS.level1);
@@ -11948,6 +12050,12 @@ export default function App() {
               </div>
             )}
 
+          {isWorld2Level4 && bossVineExploring && !bossVineClimbing && !isGameMenuOpen && !isHowToPlayOpen && (
+            <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 pointer-events-none bg-[#fffaf0]/95 border-2 border-[#325b44] rounded-xl px-3 py-1 text-[#325b44] text-xs sm:text-sm font-bold text-center">
+              Walk to the vine, then {showTouchControls ? 'tap CLIMB' : 'press ↑ or Space'}.
+            </div>
+          )}
+
           {/* EXPLICIT MULTI-TOUCH LEFT / RIGHT / JUMP BUTTONS (useTouchMode ONLY!) */}
           {showTouchControls &&
             (gameState.status === 'PLAYING' ||
@@ -11958,7 +12066,7 @@ export default function App() {
             !(isWorld2Level3 && hudClimbPhase !== 'playing') &&
             !(
               isWorld2Level4 &&
-              (hudB2Phase === 'victory' ||
+              ((hudB2Phase === 'victory' && (!bossVineExploring || bossVineClimbing)) ||
                 hudB2Phase === 'defeat_wobble' ||
                 hudB2Phase === 'defeat_drop')
             ) &&
@@ -12009,7 +12117,7 @@ export default function App() {
                     touch={touchRef}
                     name="jump"
                     className="w-20 h-20 rounded-full border-2 border-[#2d2822] bg-[#f7c948]/85 text-[#2d2822] font-bold text-sm shadow-[2px_3px_0_#2d2822] flex items-center justify-center shrink-0">
-                    <span style={{fontFamily: THEME.fontDisplay}}>JUMP</span>
+                    <span style={{fontFamily: THEME.fontDisplay}}>{isWorld2Level4 && bossVineExploring ? 'CLIMB' : 'JUMP'}</span>
                   </HoldButton>
                 </div>
               </div>
@@ -13384,7 +13492,7 @@ export default function App() {
       )}
 
       {/* WORLD 2 — LEVEL 4 BUILDING BOSS: "WORLD 2 CLEARED!" CELEBRATION CARD */}
-      {isWorld2Level4 && hudB2Phase === 'victory' && !isGameMenuOpen && (
+      {isWorld2Level4 && hudB2Phase === 'victory' && !bossVineExploring && !isGameMenuOpen && (
         <MenuOverlay
           tone="victory"
           zIndex={45}
@@ -13436,9 +13544,33 @@ export default function App() {
               </button>
             </div>
             <button type="button" data-testid="enter-world3-jungle-button"
-              onClick={() => enterWorld3Level1(true)}
+              onClick={() => {
+                if (boss2Ref.current?.phase !== 'victory') return;
+                gameAudio.resume();
+                customAudioManager.unlock({skipAutoMusic: true});
+                customAudioManager.stopBgmWorld2Level4Immediate();
+                customAudioManager.stopBuiltInImmediate();
+                bossVineRef.current = activateBossVineTransition(bossVineRef.current);
+                bossVineExploringRef.current = true;
+                setBossVineExploring(true);
+                setBossVineClimbing(false);
+                const player = worldRef.current.player;
+                player.y = BB_ARENA.floorY - player.h;
+                player.vx = 0;
+                player.vy = 0;
+                player.isGrounded = true;
+                player.invulnTimer = 0;
+                player.hurtTimer = 0;
+                player.squashX = 1;
+                player.squashY = 1;
+                touchRef.current.held = {};
+                touchRef.current.taps = {};
+                wasJumpDownRef.current = false;
+                lastTouchJumpTapRef.current = 0;
+                runTimeFrozenRef.current = true;
+              }}
               className="w-full min-h-[48px] p-2 rounded-xl border-2 border-[#2d2822] bg-[#8fd18b] font-bold text-sm shadow-[2px_3px_0_#2d2822]">
-              Climb Hanging Vine → Tanglewood Jungle
+              Explore &amp; Climb Hanging Vine
             </button>
           </div>
         </MenuOverlay>
