@@ -2461,7 +2461,12 @@ export default function App() {
   // and route Built-In backup tracks cleanly according to Music Source mode.
   useEffect(() => {
     if (isWorld3JungleActive) {
-      customAudioManager.setLevelMusicPlaybackState({activeSlot: null, shouldPlay: false, fadeOutOnLeave: false});
+      const playing = gameState.status === 'PLAYING';
+      customAudioManager.setLevelMusicPlaybackState({
+        activeSlot: playing ? 'bgm_world3_level1' : null,
+        shouldPlay: playing && !isTradingPostOpen && !isGameMenuOpen && !isHowToPlayOpen,
+        fadeOutOnLeave: false,
+      });
       customAudioManager.setBuiltInMusicPlaybackState({activeTrack: null, shouldPlay: false, fadeOutOnLeave: false});
       return;
     }
@@ -2664,6 +2669,8 @@ export default function App() {
     gameState.level,
     inStarTown,
     isWorld3JungleActive,
+    isTradingPostOpen,
+    customAudioSnap.slots.bgm_world3_level1,
     world2Stage,
     hudB2Phase,
     rooftopMusicFading,
@@ -11612,6 +11619,7 @@ export default function App() {
     customAudioManager.setOnTitleScreen(false);
     worldRef.current = createInitialWorld(1, 0, selectedHeroRef.current);
     const initialJungle = createInitialJungleLevel1State(selectedHeroRef.current, fromWorld2Boss);
+    customAudioManager.enterLevelTrack('bgm_world3_level1', {restart: true});
     startJungleAmbience();
     if (fromWorld2Boss) {
       initialJungle.platforms = [...initialJungle.platforms,

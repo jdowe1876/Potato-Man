@@ -79,6 +79,7 @@ const PUBLISHED_AUDIO_SLOTS = new Set<CustomAudioSlot>([
   'flourBagPuff',
   'bgm_world2_level3',
   'bgm_world2_level4',
+  'bgm_world3_level1',
 ]);
 
 const BUILT_IN_TRACK_GAINS: Record<BuiltInTrackId, number> = {
@@ -329,6 +330,7 @@ const HYDRATE_DECODE_ORDER: readonly CustomAudioSlot[] = [
   'world2Level2Music',
   'bgm_world2_level3',
   'bgm_world2_level4',
+  'bgm_world3_level1',
   'starTownMusic',
   ...SFX_AUDIO_SLOTS,
 ] as const;
@@ -667,6 +669,7 @@ class CustomAudioManager {
     world2Level2Music: createLevelTrackState('world2Level2Music'),
     bgm_world2_level3: createLevelTrackState('bgm_world2_level3'),
     bgm_world2_level4: createLevelTrackState('bgm_world2_level4'),
+    bgm_world3_level1: createLevelTrackState('bgm_world3_level1'),
     starTownMusic: createLevelTrackState('starTownMusic'),
   };
 
@@ -1351,19 +1354,19 @@ class CustomAudioManager {
     ) {
       this.ensureTitleSongPlaying();
     }
-    if (allowCustom) {
-      for (const slot of LEVEL_MUSIC_SLOTS) {
-        const st = this.levelTracks[slot];
-        if (
-          st.isActiveLevel &&
-          st.shouldPlay &&
-          this.hasPlayableCustomSlot(slot) &&
-          !st.playing &&
-          !st.starting &&
-          !st.fadingOut
-        ) {
-          this.ensureLevelTrackPlaying(slot, {restart: false, isTest: false});
-        }
+    for (const slot of LEVEL_MUSIC_SLOTS) {
+      // Tanglewood has one published soundtrack in every music mode.
+      if (!allowCustom && slot !== 'bgm_world3_level1') continue;
+      const st = this.levelTracks[slot];
+      if (
+        st.isActiveLevel &&
+        st.shouldPlay &&
+        this.hasPlayableCustomSlot(slot) &&
+        !st.playing &&
+        !st.starting &&
+        !st.fadingOut
+      ) {
+        this.ensureLevelTrackPlaying(slot, {restart: false, isTest: false});
       }
     }
     if (
@@ -2653,6 +2656,8 @@ class CustomAudioManager {
     source.loop = true;
 
     const envGain = ctx.createGain();
+    // Seed the intrinsic gain before the ramp reads AudioParam.value on the first frame.
+    if (params.slot === 'bgm_world3_level1') envGain.gain.value = 0.0001;
     setGainImmediate(envGain.gain, ctx, 0.0001);
     setGainRamped(
       envGain.gain,
@@ -4070,6 +4075,11 @@ class CustomAudioManager {
     slot: LevelMusicSlot,
     durationMs = LEVEL_FADE_OUT_MS,
   ): void {
+    // Stop the jungle loop before a menu or another level can start its music.
+    if (slot === 'bgm_world3_level1') {
+      this.stopLevelTrackImmediate(slot);
+      return;
+    }
     const st = this.levelTracks[slot];
     st.shouldPlay = false;
     st.pauseOffsetSec = 0;

@@ -37,6 +37,7 @@ export type CustomAudioSlot =
   | 'world2Level2Music'
   | 'bgm_world2_level3'
   | 'bgm_world2_level4'
+  | 'bgm_world3_level1'
   | 'starTownMusic'
   | VoiceAudioSlot
   | SfxAudioSlot;
@@ -50,6 +51,7 @@ export type LevelMusicSlot =
   | 'world2Level2Music'
   | 'bgm_world2_level3'
   | 'bgm_world2_level4'
+  | 'bgm_world3_level1'
   | 'starTownMusic';
 
 export const POTATO_STOMP_SLOTS: readonly PotatoStompSlot[] = [
@@ -92,6 +94,7 @@ export const LEVEL_MUSIC_SLOTS: readonly LevelMusicSlot[] = [
   'world2Level2Music',
   'bgm_world2_level3',
   'bgm_world2_level4',
+  'bgm_world3_level1',
   'starTownMusic',
 ] as const;
 
@@ -109,6 +112,7 @@ export const CUSTOM_AUDIO_SLOTS: readonly CustomAudioSlot[] = [
   'world2Level2Music',
   'bgm_world2_level3',
   'bgm_world2_level4',
+  'bgm_world3_level1',
   'starTownMusic',
   'potatoVoice',
   'carrotVoice',
@@ -130,6 +134,7 @@ export const SLOT_DISPLAY_NAMES: Record<CustomAudioSlot, string> = {
   world2Level2Music: 'World 2, Level 2',
   bgm_world2_level3: 'World 2 - Level 3 Music (Construction Climb)',
   bgm_world2_level4: 'World 2 - Level 4 Music (Building Boss)',
+  bgm_world3_level1: 'World 3 - Level 1 Music (Tanglewood Jungle)',
   starTownMusic: 'Star Town Music',
   potatoVoice: 'Potato voice',
   carrotVoice: 'Carrot voice',
