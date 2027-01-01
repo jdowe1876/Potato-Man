@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {AudioSetupModal} from './AudioSetupModal';
+import {AudioSetupModal} from './';
 import {
   BGM_PRACTICE_URL,
   BGM_SKETCHBOOK_URL,
@@ -36,6 +36,13 @@ import {
   LevelMusicSlot,
 } from './customAudioManager';
 import {
+  createDefaultSave,
+  exportSaveCode,
+  loadSave,
+  parseSaveCode,
+  persistSave,
+  PotatoSketchSaveV1,
+} from './saveManager';
   ASSETS_MANIFEST,
   BAKERY_DOOR_SPRITE_CONFIG,
   BRAWLER_PILLAR_SPRITE_CONFIG,
@@ -2024,7 +2031,86 @@ export default function App() {
     selectedHatRef.current = updated.selectedHat;
     setProgress(updated);
   };
+  const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
+  const [saveCodeText, setSaveCodeText] = useState('');
+  const [saveStatusMsg, setSaveStatusMsg] = useState<string | null>(null);
+  const [pendingImportedSave, setPendingImportedSave] =
+    useState<PotatoSketchSaveV1 | null>(null);
 
+  const buildCurrentSaveSnapshot = useCallback((): PotatoSketchSaveV1 => {
+    const existing = loadSave();
+    return {
+      ...createDefaultSave(),
+      ...existing,
+      version: 1,
+      updatedAt: Date.now(),
+      selectedHero: selectedHeroRef.current,
+      unlockedLevel: unlockedRegularLevelRef.current,
+      totalStars: walletBalance,
+      secretFlags: Object.entries(secretFlagsRef.current)
+        .filter(([, found]) => Boolean(found))
+        .map(([k]) => k),
+      world2SewerFound: loadWorld2SewerFound(),
+      muted: sfxMutedRef.current && musicMuted,
+    };
+  }, [musicMuted, walletBalance]);
+
+  const handleOpenSaveModal = useCallback(() => {
+    gameAudio.playCrispClick();
+    setPendingImportedSave(null);
+    setSaveStatusMsg(null);
+    setSaveCodeText(exportSaveCode(buildCurrentSaveSnapshot()));
+    setIsSaveModalOpen(true);
+  }, [buildCurrentSaveSnapshot]);
+
+  const handleCopySaveCode = useCallback(async () => {
+    const code = exportSaveCode(buildCurrentSaveSnapshot());
+    setSaveCodeText(code);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+        setSaveStatusMsg('Copied PS1 save code to clipboard.');
+        return;
+      }
+    } catch {
+      // Fall through to manual copy message on iPad Safari
+    }
+    setSaveStatusMsg('Select the box below and tap Copy.');
+  }, [buildCurrentSaveSnapshot]);
+
+  const handlePreviewSaveCode = useCallback(() => {
+    const result = parseSaveCode(saveCodeText);
+    if (!result.ok) {
+      setPendingImportedSave(null);
+      setSaveStatusMsg(result.error);
+      return;
+    }
+    setPendingImportedSave(result.save);
+    setSaveStatusMsg(null);
+  }, [saveCodeText]);
+
+  const handleApplyImportedSave = useCallback(() => {
+    if (!pendingImportedSave) return;
+    persistSave(pendingImportedSave);
+    setSelectedHero(pendingImportedSave.selectedHero);
+    selectedHeroRef.current = pendingImportedSave.selectedHero;
+    const clampedUnlock = clamp(
+      pendingImportedSave.unlockedLevel,
+      1,
+      TOTAL_REGULAR_LEVELS,
+    );
+    setUnlockedRegularLevel(clampedUnlock);
+    unlockedRegularLevelRef.current = clampedUnlock;
+    saveWorld2SewerFound(pendingImportedSave.world2SewerFound);
+    setHudSewerFound(pendingImportedSave.world2SewerFound);
+    setMusicMuted(pendingImportedSave.muted);
+    setSfxMuted(pendingImportedSave.muted);
+    sfxMutedRef.current = pendingImportedSave.muted;
+    gameAudio.setMuted(pendingImportedSave.muted);
+    customAudioManager.setMuted(pendingImportedSave.muted);
+    setPendingImportedSave(null);
+    setSaveStatusMsg('Save loaded! Progress updated on this device.');
+  }, [pendingImportedSave]);  
   const resetRewardsUI = useCallback(() => {
     resetRunRewards(rewardsRef.current);
     setHudStarPowerCount(0);
@@ -12002,6 +12088,14 @@ export default function App() {
                     )}
                   </button>
 
+                        <button
+        type="button"
+        onClick={handleOpenSaveModal}
+        className="w-full min-h-[44px] px-4 py-2 rounded-xl border-2 border-[#2d2822] bg-[#f4ebd9] text-[#2d2822] font-bold"
+        style={{ fontFamily: THEME.fontDisplay }}
+      >
+        Save / Sync Code
+      </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -12667,7 +12761,71 @@ export default function App() {
           }}
         />
       )}
+      {isSaveModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-md rounded-xl border border-amber-400/40 bg-slate-900 p-5 text-white shadow-xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-lg font-bold">Save / Sync Code</h2>
+              <button
+                type="button"
+                onClick={() => setIsSaveModalOpen(false)}
+                className="rounded px-2 py-1 text-sm text-slate-300 hover:bg-slate-800"
+              >
+                Close
+              </button>
+            </div>
 
+            <p className="mb-2 text-xs text-slate-300">
+              Copy this code to back up your progress, or paste a code from another device to load it.
+            </p>
+
+            <textarea
+              value={saveCodeText}
+              onChange={(e) => setSaveCodeText(e.target.value)}
+              rows={4}
+              className="mb-3 w-full rounded-lg border border-slate-700 bg-slate-950 p-2 font-mono text-xs text-amber-200"
+            />
+
+            {saveStatusMsg && (
+              <p className="mb-3 text-xs font-medium text-amber-300">{saveStatusMsg}</p>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleCopySaveCode}
+                className="rounded-lg bg-amber-500 px-3 py-1.5 text-sm font-semibold text-black hover:bg-amber-400"
+              >
+                Copy Code
+              </button>
+              <button
+                type="button"
+                onClick={handlePreviewSaveCode}
+                className="rounded-lg bg-sky-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-sky-500"
+              >
+                Preview Load
+              </button>
+              {pendingImportedSave && (
+                <button
+                  type="button"
+                  onClick={handleApplyImportedSave}
+                  className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-500"
+                >
+                  Confirm & Load Save
+                </button>
+              )}
+            </div>
+
+            {pendingImportedSave && (
+              <div className="mt-3 rounded-lg border border-emerald-500/40 bg-emerald-950/40 p-2.5 text-xs text-emerald-100">
+                Ready to load: Hero <strong>{pendingImportedSave.selectedHero}</strong>, Level{' '}
+                <strong>{pendingImportedSave.unlockedLevel}</strong>, Stars{' '}
+                <strong>{pendingImportedSave.totalStars}</strong>.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       {/* HOW TO PLAY OVERLAY */}
       {isHowToPlayOpen && (
         <MenuOverlay
