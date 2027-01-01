@@ -12,22 +12,45 @@ export const TANGLEWOOD_SHOP_ITEMS: readonly ShopItemDef[] = [
 ] as const;
 export const TANGLEWOOD_SHOP_AUDIO_HOOKS: ShopAudioHooks = { onGreeting: () => {}, onShopkeeperLaugh: () => {}, onPurchaseSuccess: () => {}, onInsufficientFunds: () => {}, onFarewell: () => {}, onStartMusic: () => {}, onStopMusic: () => {} };
 export const TANGLEWOOD_TRADING_POST: ShopDefinition = { id: 'tanglewood_trading_post', name: 'Tanglewood Trading Post', shopkeeperName: 'Coco the Monkey', shopkeeperArtUrl: './assets/jungle_monkey.png', greetingLine: 'Ooh-ooh! Welcome to Tanglewood Trading Post!', farewellLine: 'Safe swinging, adventurer!', entrance: { x: 3720, y: 155, w: 180, h: 130, doorCenterX: 3810, doorBottomY: 285, interactRadiusX: 95, interactRadiusY: 85 }, items: TANGLEWOOD_SHOP_ITEMS, audio: TANGLEWOOD_SHOP_AUDIO_HOOKS };
-export function drawTanglewoodTradingPostExterior(ctx: CanvasRenderingContext2D, x: number, y: number, timeSec: number, isPlayerNear = false): void {
-  ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  const pulse = 0.88 + Math.sin(timeSec * 3.1) * 0.1;
-  for (const lx of [x + 28, x + 152]) {
-    const ly = y + 54;
-    const glow = ctx.createRadialGradient(lx, ly, 2, lx, ly, 26 * pulse);
-    glow.addColorStop(0, 'rgba(255, 224, 128, 0.72)'); glow.addColorStop(1, 'rgba(255, 224, 128, 0)');
-    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(lx, ly, 26 * pulse, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ffdf7e'; ctx.strokeStyle = '#2d2822'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.roundRect(lx - 6, ly - 7, 12, 14, 4); ctx.fill(); ctx.stroke();
+let exteriorArt: HTMLImageElement | undefined;
+
+export function drawShopArtwork(ctx: CanvasRenderingContext2D, doorX: number, floorY: number): boolean {
+  if (typeof Image === 'undefined') return false;
+  if (!exteriorArt) {
+    exteriorArt = new Image();
+    exteriorArt.src = './assets/tanglewood_shop_exterior.png';
   }
-  const sx = x + 90, sy = y + 18;
-  ctx.fillStyle = '#f8e6c2'; ctx.strokeStyle = '#2d2822'; ctx.lineWidth = 2.6;
-  ctx.beginPath(); ctx.roundRect(sx - 78, sy - 14, 156, 26, 6); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#3b2818'; ctx.font = "bold 12px 'Fredoka', 'Comic Sans MS', cursive"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('Tanglewood Trading Post', sx, sy - 1);
+  if (!exteriorArt.complete || !exteriorArt.naturalWidth) return false;
+
+  // The bottom step is centered at 55% of the artwork width, just above the transparent margin.
+  const width = 260; // c4 branch width
+  const height = width * exteriorArt.naturalHeight / exteriorArt.naturalWidth;
+  ctx.drawImage(exteriorArt, doorX - width * 0.55, floorY - height * 0.98, width, height);
+  return true;
+}
+
+export function drawTanglewoodTradingPostExterior(ctx: CanvasRenderingContext2D, x: number, y: number, timeSec: number, isPlayerNear = false, artworkDrawn = false): void {
+  ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const sx = x + 90;
+  ctx.font = "bold 12px 'Fredoka', 'Comic Sans MS', cursive";
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  if (!artworkDrawn) {
+    const pulse = 0.88 + Math.sin(timeSec * 3.1) * 0.1;
+    for (const lx of [x + 28, x + 152]) {
+      const ly = y + 54;
+      const glow = ctx.createRadialGradient(lx, ly, 2, lx, ly, 26 * pulse);
+      glow.addColorStop(0, 'rgba(255, 224, 128, 0.72)'); glow.addColorStop(1, 'rgba(255, 224, 128, 0)');
+      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(lx, ly, 26 * pulse, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffdf7e'; ctx.strokeStyle = '#2d2822'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(lx - 6, ly - 7, 12, 14, 4); ctx.fill(); ctx.stroke();
+    }
+    const sy = y + 18;
+    ctx.fillStyle = '#f8e6c2'; ctx.strokeStyle = '#2d2822'; ctx.lineWidth = 2.6;
+    ctx.beginPath(); ctx.roundRect(sx - 78, sy - 14, 156, 26, 6); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#3b2818';
+    ctx.fillText('Tanglewood Trading Post', sx, sy - 1);
+  }
   if (isPlayerNear) {
     const bob = Math.sin(timeSec * 4.5) * 4;
     ctx.fillStyle = '#fff9e6'; ctx.strokeStyle = '#2d2822'; ctx.lineWidth = 2.4;

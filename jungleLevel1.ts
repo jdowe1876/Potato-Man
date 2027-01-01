@@ -5,7 +5,7 @@
 import type {HeroKind} from './levelData';
 import type {HatId} from './progression';
 import {drawHeroHat} from './progression';
-import {drawTanglewoodTradingPostExterior} from './tanglewoodTradingPost';
+import {drawShopArtwork, drawTanglewoodTradingPostExterior, TANGLEWOOD_TRADING_POST} from './tanglewoodTradingPost';
 import type {SpriteRenderer} from './SpriteRenderer';
 import {
   createInitialPlayerVineState, createInitialVineStates,
@@ -890,9 +890,12 @@ export function renderJungleLevel1(
   // Hollow log & reserved Phase 2+ zone visual signifiers (non-lethal)
   for (const rz of state.reservedZones) {
     if (rz.kind === 'hidden_treehouse') {
-      drawHiddenTreehouseProp(ctx, rz.x, rz.y, timeSec);
-      drawTanglewoodTradingPostExterior(ctx, rz.x, rz.y, timeSec, Math.abs(state.playerX + 17 - (rz.x + rz.w * 0.5)) <= 95 && Math.abs(state.playerY + 44 - (rz.y + rz.h)) <= 85);
-
+      const door = TANGLEWOOD_TRADING_POST.entrance;
+      const artworkDrawn = drawShopArtwork(ctx, door.doorCenterX, door.doorBottomY);
+      if (!artworkDrawn) drawHiddenTreehouseProp(ctx, rz.x, rz.y, timeSec);
+      const near = Math.abs(state.playerX + 17 - door.doorCenterX) <= door.interactRadiusX &&
+        Math.abs(state.playerY + 44 - door.doorBottomY) <= door.interactRadiusY;
+      drawTanglewoodTradingPostExterior(ctx, rz.x, rz.y, timeSec, near, artworkDrawn);
     }
   }
 
