@@ -223,11 +223,11 @@ export const TanglewoodTradingPostModal: React.FC<TanglewoodTradingPostModalProp
           <img
             src={COCO_SHOPKEEPER_ART_URL}
             alt={`${shop.shopkeeperName} — friendly spider monkey shopkeeper`}
-            className="pointer-events-none absolute bottom-[29%] left-1/2 h-[40%] w-auto max-w-none -translate-x-1/2 object-contain object-bottom drop-shadow-[0_6px_8px_rgba(24,20,15,0.42)]"
+            className="pointer-events-none absolute bottom-[40%] left-1/2 h-[40%] w-auto max-w-none -translate-x-1/2 object-contain object-bottom drop-shadow-[0_6px_8px_rgba(24,20,15,0.42)]"
           />
 
           {/* Parchment speech bubble positioned beside Coco's head */}
-          <div className="pointer-events-auto absolute left-[58%] top-[34%] w-[min(22rem,34vw)] min-w-[10.5rem] -translate-y-1/2 rounded-2xl border-[2.5px] border-[#2d2822] bg-[#fbf0d7]/95 px-3.5 py-2 shadow-[3px_4px_0_#2d2822]">
+          <div className="pointer-events-auto absolute left-[58%] top-[23%] w-[min(22rem,34vw)] min-w-[10.5rem] -translate-y-1/2 rounded-2xl border-[2.5px] border-[#2d2822] bg-[#fbf0d7]/95 px-3.5 py-2 shadow-[3px_4px_0_#2d2822]">
             <div
               className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#6e4724]"
               style={{fontFamily: THEME.fontDisplay}}
