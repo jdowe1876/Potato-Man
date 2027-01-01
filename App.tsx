@@ -13100,7 +13100,13 @@ export default function App() {
 
       {/* AUDIO SETUP OVERLAY */}
       {isWorld3JungleActive && gameState.status === 'PLAYING' && !isTradingPostOpen && jungleLevel1Ref.current && isPlayerNearShopEntrance(jungleLevel1Ref.current.playerX, jungleLevel1Ref.current.playerY, 34, 44, TANGLEWOOD_TRADING_POST.entrance) && (<button type="button" onPointerDown={(e) => { e.stopPropagation(); }} onClick={(e) => { e.stopPropagation(); openTradingPost(); }} className="fixed bottom-24 right-4 z-40 touch-none min-h-[48px] rounded-2xl border-[3px] border-[#2d2822] bg-[#f7d97e] px-4 py-2 text-sm font-bold text-[#2d2822] shadow-[3px_4px_0_#2d2822]" style={{fontFamily: THEME.fontDisplay}}>Enter Shop</button>)}
-      {isTradingPostOpen && jungleLevel1Ref.current && (<TanglewoodTradingPostModal shop={TANGLEWOOD_TRADING_POST} hearts={jungleLevel1Ref.current.hearts} maxHearts={jungleLevel1Ref.current.maxHearts} onRestoreHearts={(newHearts) => { if (!jungleLevel1Ref.current) return; jungleLevel1Ref.current = {...jungleLevel1Ref.current, hearts: newHearts}; setGameState((prev) => ({...prev, lives: newHearts})); }} onEquipItem={(_slot, itemId) => { if (itemId === 'hat_explorer') { const updated = saveSelectedHat('explorer'); selectedHatRef.current = updated.selectedHat; setProgress(updated); } }} onClose={closeTradingPost} />)}
+      {isTradingPostOpen && jungleLevel1Ref.current && (<TanglewoodTradingPostModal shop={TANGLEWOOD_TRADING_POST} hearts={jungleLevel1Ref.current.hearts} maxHearts={jungleLevel1Ref.current.maxHearts} onRestoreHearts={(newHearts) => {
+            if (!jungleLevel1Ref.current) return;
+            jungleLevel1Ref.current = {...jungleLevel1Ref.current, hearts: newHearts};
+            gameStateRef.current = {...gameStateRef.current, lives: newHearts};
+            setHudHearts(newHearts);
+            setGameState((prev) => ({...prev, lives: newHearts}));
+          }} onEquipItem={(_slot, itemId) => { if (itemId === 'hat_explorer') { const updated = saveSelectedHat('explorer'); selectedHatRef.current = updated.selectedHat; setProgress(updated); } }} onClose={closeTradingPost} />)}
       {isAudioSetupOpen && (
         <AudioSetupModal
           snapshot={customAudioSnap}
