@@ -597,6 +597,31 @@ function drawJungleParallaxLayers(
   }
   ctx.restore();
 }
+let porchArt: HTMLImageElement | undefined;
+
+function drawShopPorch(ctx: CanvasRenderingContext2D, platform: JungleRectPlatform): boolean {
+  if (typeof Image === 'undefined') return false;
+  if (!porchArt) {
+    porchArt = new Image();
+    porchArt.src = './assets/tanglewood_shop_porch.png';
+  }
+  if (!porchArt.complete || !porchArt.naturalWidth) return false;
+
+  // Source pixels: deck spans x=60..1442 at y=256, stone feet end at y=970.
+  // Stretch only the straight posts so the planks, braces and rocks keep their proportions.
+  const scale = platform.w / (1442 - 60);
+  const left = platform.x - 60 * scale;
+  const width = porchArt.naturalWidth * scale;
+  const top = platform.y - 256 * scale;
+  const upperJoint = top + 640 * scale;
+  const lowerJoint = JUNGLE_GROUND_Y - (970 - 750) * scale;
+  const footHeight = porchArt.naturalHeight - 750;
+  ctx.drawImage(porchArt, 0, 0, porchArt.naturalWidth, 640, left, top, width, upperJoint - top);
+  ctx.drawImage(porchArt, 0, 640, porchArt.naturalWidth, 110, left, upperJoint, width, lowerJoint - upperJoint);
+  ctx.drawImage(porchArt, 0, 750, porchArt.naturalWidth, footHeight, left, lowerJoint, width, footHeight * scale);
+  return true;
+}
+
 let jungleTreeArt: HTMLImageElement | null = null;
 
 function getJungleTreeArt(): HTMLImageElement | null {
@@ -887,6 +912,10 @@ export function renderJungleLevel1(
     }
   }
 
+  // Keep the porch behind the shop, ground cover, interactive vines and player.
+  const shopPlatform = state.platforms.find(p => p.id === 'c4');
+  const porchDrawn = shopPlatform && drawShopPorch(ctx, shopPlatform);
+
   // Hollow log & reserved Phase 2+ zone visual signifiers (non-lethal)
   for (const rz of state.reservedZones) {
     if (rz.kind === 'hidden_treehouse') {
@@ -926,6 +955,7 @@ export function renderJungleLevel1(
 
   // Organic hand-drawn platforms
   for (const p of state.platforms) {
+    if (porchDrawn && p === shopPlatform) continue;
     if (p.x + p.w < state.cameraX - 100 || p.x > state.cameraX + width + 100) continue;
     const j = pencilJitter(p.x * 0.01, 0, 0.8);
     ctx.save();
