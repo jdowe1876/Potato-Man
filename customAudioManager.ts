@@ -29,8 +29,6 @@ import {
   HeroStompSlot,
   LEVEL_MUSIC_SLOTS,
   LevelMusicSlot,
-  loadAllCustomAudioWithDiagnostics,
-  loadCustomAudioWithDiagnostics,
   mintAudioBlob,
   POTATO_STOMP_SLOTS,
   PotatoStompSlot,
@@ -50,18 +48,6 @@ export type MusicMode = 'automatic' | 'custom' | 'builtin';
 export type {BuiltInTrackId};
 export {BUILT_IN_TRACK_INFO};
 
-function loadStoredMusicMode(): MusicMode {
-  try {
-    const raw = window.localStorage.getItem(MUSIC_MODE_STORAGE_KEY);
-    if (raw === 'automatic' || raw === 'custom' || raw === 'builtin') {
-      return raw;
-    }
-  } catch {
-    // Ignore storage read errors
-  }
-  return 'automatic';
-}
-
 function saveStoredMusicMode(mode: MusicMode): void {
   try {
     window.localStorage.setItem(MUSIC_MODE_STORAGE_KEY, mode);
@@ -69,6 +55,31 @@ function saveStoredMusicMode(mode: MusicMode): void {
     // Ignore storage write errors
   }
 }
+
+const PUBLISHED_AUDIO_SLOTS = new Set<CustomAudioSlot>([
+  'titleSong',
+  'level1Music',
+  'level2Music',
+  'potatoVoice',
+  'carrotVoice',
+  'level3Music',
+  'level4Music',
+  'captainCakeIntro',
+  'captainCakeChargeWarning',
+  'captainCakeDizzyVoice',
+  'captainCakeDefeated',
+  'potatoStomp1',
+  'potatoStomp2',
+  'potatoStomp3',
+  'carrotStomp1',
+  'carrotStomp2',
+  'carrotStomp3',
+  'world2Level1Music',
+  'world2Level2Music',
+  'flourBagPuff',
+  'bgm_world2_level3',
+  'bgm_world2_level4',
+]);
 
 const BUILT_IN_TRACK_GAINS: Record<BuiltInTrackId, number> = {
   title: 0.9,
@@ -613,7 +624,7 @@ class CustomAudioManager {
   private musicMuted = false;
   private voiceMuted = false;
   private onTitleScreen = true; // App starts on title screen
-  private musicMode: MusicMode = loadStoredMusicMode();
+  private musicMode: MusicMode = 'automatic';
   private customMusicFailed: Partial<
     Record<'titleSong' | LevelMusicSlot, boolean>
   > = {};
@@ -1675,7 +1686,7 @@ class CustomAudioManager {
 
   private eagerPreDecodeHydrated() {
     // Decode voices + title song first, gently serialized to avoid memory spikes on iPad
-    const queue = HYDRATE_DECODE_ORDER.map((slot) => this.entries[slot]).filter(
+    const queue = HYDRATE_DECODE_ORDER.filter((slot) => !this.isMusicSlot(slot)).map((slot) => this.entries[slot]).filter(
       (e): e is SlotEntry =>
         Boolean(e && (!e.buffer || e.bufferCtx !== this.ctx) && !e.decodeFailed),
     );
@@ -1697,172 +1708,69 @@ class CustomAudioManager {
 
   // --- Persistence hydration / re-read / save / clear ---
 
+  // Published MP3s are the canonical source. Never read legacy IndexedDB overrides.
+  private async fetchPublishedSlot(slot: CustomAudioSlot): Promise<SlotEntry | null> {
+    if (!PUBLISHED_AUDIO_SLOTS.has(slot)) return null;
+    try {
+      const fileName = `${slot}.mp3`;
+      const response = await fetch(new URL(`./assets/audio/${fileName}`, document.baseURI), {cache: 'no-cache'});
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const bytes = await response.arrayBuffer();
+      if (!hasPlausibleAudioPayload(bytes).ok) throw new Error('Invalid audio payload');
+      const record: StoredCustomAudio = {
+        slot, bytes, fileName, mimeType: 'audio/mpeg',
+        blob: new Blob([bytes], {type: 'audio/mpeg'}),
+        size: bytes.byteLength, byteLength: bytes.byteLength, updatedAt: Date.now(),
+      };
+      return this.makeEntryFromRecord(record, false);
+    } catch (err) {
+      console.warn(`[customAudioManager] Published audio unavailable: ${slot}`, err);
+      return null;
+    }
+  }
+
   public async hydrate(): Promise<void> {
-    if (this.hydrated && !this.dbReadFailed) return;
+    if (this.hydrated) return;
     if (this.hydratePromise) return this.hydratePromise;
     this.hydratePromise = (async () => {
-      try {
-        const {
-          records,
-          errors,
-          corruptMeta,
-          migratedSlots,
-          dbReadFailed,
-          dbError,
-        } = await loadAllCustomAudioWithDiagnostics();
-
-        this.dbReadFailed = Boolean(dbReadFailed);
-        this.dbError = dbError ?? null;
-
-        if (migratedSlots.length > 0) {
-          const merged = new Set([...this.migratedSlots, ...migratedSlots]);
-          this.migratedSlots = CUSTOM_AUDIO_SLOTS.filter((s) => merged.has(s));
-        }
-
-        for (const slot of CUSTOM_AUDIO_SLOTS) {
-          const err = errors[slot];
-          const metaDiag = corruptMeta[slot];
-          const rec = records[slot];
-
-          if (rec) {
-            // Do not overwrite if user picked/imported a new file during hydration
-            if (!this.entries[slot]) {
-              delete this.corruptSlots[slot];
-              delete this.corruptMeta[slot];
-              if (this.slotStatus[slot]?.state === 'error') {
-                delete this.slotStatus[slot];
-              }
-              delete this.lastError[slot];
-              this.entries[slot] = this.makeEntryFromRecord(rec, true);
-            }
-            continue;
+      const priority: CustomAudioSlot[] = ['titleSong', 'world2Level2Music', 'bgm_world2_level3'];
+      const slots = [...priority, ...Array.from(PUBLISHED_AUDIO_SLOTS).filter(slot => !priority.includes(slot))];
+      // Limit simultaneous downloads; decode music only when requested.
+      for (let i = 0; i < slots.length; i += 3) {
+        await Promise.all(slots.slice(i, i + 3).map(async (slot) => {
+          const entry = await this.fetchPublishedSlot(slot);
+          if (entry && !this.entries[slot]) {
+            this.entries[slot] = entry;
+            this.emit();
           }
-
-          if (err && !this.entries[slot]) {
-            this.corruptSlots[slot] = err;
-            if (metaDiag) {
-              this.corruptMeta[slot] = metaDiag;
-            }
-            this.lastError[slot] = err;
-            this.slotStatus[slot] = {state: 'error', message: err};
-          } else if (metaDiag && !this.entries[slot] && !this.corruptSlots[slot]) {
-            // Metadata backup remembers a filename whose bytes are absent in IndexedDB
-            this.corruptMeta[slot] = metaDiag;
-          }
-        }
-      } catch (err) {
-        this.dbReadFailed = true;
-        this.dbError = err instanceof Error ? err.message : String(err);
-        console.warn('[customAudioManager] Hydration failed safely:', err);
-      } finally {
-        this.hydratePromise = null;
+        }));
       }
       this.hydrated = true;
       this.emit();
-
-      // Eagerly decode all saved clips into memory so taps never wait on IndexedDB/decoding!
       this.eagerPreDecodeHydrated();
-
-      // If user already tapped/unlocked before IndexedDB finished hydrating, resume eligible music!
-      if (this.unlocked) {
-        this.resumeEligibleMusicAfterUnlock();
-      }
-    })();
+      if (this.unlocked) this.resumeEligibleMusicAfterUnlock();
+    })().finally(() => { this.hydratePromise = null; });
     return this.hydratePromise;
   }
 
-  /**
-   * Safely re-checks IndexedDB without ever wiping or overwriting any slot
-   * already loaded in memory (recovers from transient iPad Safari wake errors
-   * or catches slots saved earlier before the modal reopened).
-   */
   public async rehydrateIfNeeded(): Promise<void> {
-    if (!this.hydrated || this.dbReadFailed) {
-      await this.hydrate();
-      return;
-    }
-    try {
-      const {records, errors, corruptMeta, migratedSlots, dbReadFailed, dbError} =
-        await loadAllCustomAudioWithDiagnostics();
-      let changed = false;
-      if (Boolean(dbReadFailed) !== this.dbReadFailed) {
-        this.dbReadFailed = Boolean(dbReadFailed);
-        this.dbError = dbError ?? null;
-        changed = true;
-      }
-      if (migratedSlots.length > 0) {
-        const merged = new Set([...this.migratedSlots, ...migratedSlots]);
-        this.migratedSlots = CUSTOM_AUDIO_SLOTS.filter((s) => merged.has(s));
-        changed = true;
-      }
-      for (const slot of CUSTOM_AUDIO_SLOTS) {
-        const rec = records[slot];
-        if (rec && !this.entries[slot]) {
-          delete this.corruptSlots[slot];
-          delete this.corruptMeta[slot];
-          delete this.lastError[slot];
-          if (this.slotStatus[slot]?.state === 'error') {
-            delete this.slotStatus[slot];
-          }
-          this.entries[slot] = this.makeEntryFromRecord(rec, true);
-          changed = true;
-        } else if (!rec && !this.entries[slot]) {
-          const err = errors[slot];
-          const metaDiag = corruptMeta[slot];
-          if (err && this.corruptSlots[slot] !== err) {
-            this.corruptSlots[slot] = err;
-            this.lastError[slot] = err;
-            this.slotStatus[slot] = {state: 'error', message: err};
-            changed = true;
-          }
-          if (metaDiag && !this.corruptMeta[slot]) {
-            this.corruptMeta[slot] = metaDiag;
-            changed = true;
-          }
-        }
-      }
-      if (changed) {
-        this.emit();
-        this.eagerPreDecodeHydrated();
-      }
-    } catch {
-      // Never discard in-memory clips on transient re-read error
-    }
+    await this.hydrate();
   }
 
-  /**
-   * Re-reads a single slot straight from IndexedDB if in-memory cache is missing
-   * or `byteLength === 0`, migrating legacy Blob/File records in-place when readable.
-   */
   private async ensureSlotLoadedFromDb(
     slot: CustomAudioSlot,
   ): Promise<{entry: SlotEntry | null; error: string | null}> {
+    await this.hydrate();
     const existing = this.entries[slot];
     if (existing && hasPlausibleAudioPayload(existing.bytes).ok) {
       return {entry: existing, error: null};
     }
-
-    const {record, error, fileName} = await loadCustomAudioWithDiagnostics(slot);
-    if (record && hasPlausibleAudioPayload(record.bytes).ok) {
-      const freshEntry = this.makeEntryFromRecord(record, true);
-      this.entries[slot] = freshEntry;
-      delete this.corruptSlots[slot];
-      delete this.corruptMeta[slot];
-      delete this.lastError[slot];
+    const entry = await this.fetchPublishedSlot(slot);
+    if (entry) {
+      this.entries[slot] = entry;
       this.emit();
-      return {entry: freshEntry, error: null};
     }
-
-    if (error) {
-      this.corruptSlots[slot] = error;
-      this.corruptMeta[slot] = {slot, fileName, reason: error};
-      this.lastError[slot] = error;
-      this.slotStatus[slot] = {state: 'error', message: error};
-      this.emit();
-      return {entry: null, error};
-    }
-
-    return {entry: null, error: null};
+    return {entry, error: null};
   }
 
   private makeEntryFromRecord(
@@ -1912,6 +1820,7 @@ class CustomAudioManager {
     durationSec?: number;
     size?: number;
   }> {
+    if (PUBLISHED_AUDIO_SLOTS.has(slot)) return {ok: false, error: 'This recording is managed by the published game.'};
     this.unlock({skipAutoMusic: true});
     const validation = validateAudioFile(file);
     if (!validation.valid) {
@@ -2004,6 +1913,7 @@ class CustomAudioManager {
   }
 
   public async clearClip(slot: CustomAudioSlot): Promise<void> {
+    if (PUBLISHED_AUDIO_SLOTS.has(slot)) return;
     if (slot === 'titleSong') {
       this.stopTitleSongImmediate();
     } else if (this.isLevelMusicSlot(slot)) {
@@ -2314,6 +2224,10 @@ class CustomAudioManager {
       }
 
       const slot = rawKey as CustomAudioSlot;
+      if (PUBLISHED_AUDIO_SLOTS.has(slot)) {
+        failedSlots.push({slot, label, reason: 'Managed by published game'});
+        continue;
+      }
       const rawEntry = rawSlots[slot];
       if (!rawEntry || typeof rawEntry !== 'object') {
         failedSlots.push({slot, label, reason: 'invalid entry'});

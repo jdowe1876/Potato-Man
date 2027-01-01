@@ -2372,9 +2372,7 @@ export default function App() {
     // Prefer dedicated additive World 2 Level 3 / Level 4 slots; fall back cleanly to existing tracks
     const w2l3CustomSlot: LevelMusicSlot | null = w2l3OwnPlayable
       ? 'bgm_world2_level3'
-      : w2l1Playable
-        ? 'world2Level1Music'
-        : null;
+      : null;
     const w2l4CustomSlot: LevelMusicSlot | null = w2l4OwnPlayable
       ? 'bgm_world2_level4'
       : l4Playable
@@ -2420,7 +2418,7 @@ export default function App() {
     customAudioManager.setLevelMusicPlaybackState({
       activeSlot,
       shouldPlay: shouldPlayCustom,
-      fadeOutOnLeave: true,
+      fadeOutOnLeave: !(isW2Level2 || isW2Level3),
     });
 
     // Determine which built-in backup track should play right now
@@ -4319,16 +4317,19 @@ export default function App() {
         setHudClimbBrawlers(0);
       }
 
+      if (stage === WORLD2_LEVEL2_STAGE_ID || stage === WORLD2_LEVEL3_STAGE_ID) {
+        customAudioManager.setLevelMusicPlaybackState({activeSlot: null, shouldPlay: false, fadeOutOnLeave: false});
+        customAudioManager.stopAllLevelMusicImmediate();
+        customAudioManager.stopBuiltInImmediate();
+      }
+
       // Route music immediately inside tap gesture (preferring additive bgm_world2_level3 / bgm_world2_level4 with clean fallback!)
       const activeMode = customAudioManager.getMusicMode();
       const targetSlot: LevelMusicSlot =
         stage === WORLD2_LEVEL2_STAGE_ID
           ? 'world2Level2Music'
           : stage === WORLD2_LEVEL3_STAGE_ID
-            ? activeMode !== 'builtin' &&
-              customAudioManager.hasPlayableCustomSlot('bgm_world2_level3')
-              ? 'bgm_world2_level3'
-              : 'world2Level1Music'
+            ? 'bgm_world2_level3'
             : stage === WORLD2_LEVEL4_STAGE_ID
               ? activeMode !== 'builtin' &&
                 customAudioManager.hasPlayableCustomSlot('bgm_world2_level4')
@@ -10874,10 +10875,8 @@ export default function App() {
       ? hasCustomWorld2Level2Music &&
         !customAudioSnap.customMusicFailed.world2Level2Music
       : isWorld2Level3
-        ? (hasCustomBgmWorld2Level3 &&
-            !customAudioSnap.customMusicFailed.bgm_world2_level3) ||
-          (hasCustomWorld2Level1Music &&
-            !customAudioSnap.customMusicFailed.world2Level1Music)
+        ? hasCustomBgmWorld2Level3 &&
+          !customAudioSnap.customMusicFailed.bgm_world2_level3
         : isWorld2Level4
           ? (hasCustomBgmWorld2Level4 &&
               !customAudioSnap.customMusicFailed.bgm_world2_level4) ||
