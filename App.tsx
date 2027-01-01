@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {AudioSetupModal} from './';
+import {AudioSetupModal} from './AudioSetupModal';
 import {
   BGM_PRACTICE_URL,
   BGM_SKETCHBOOK_URL,
