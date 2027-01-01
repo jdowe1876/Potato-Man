@@ -2065,7 +2065,16 @@ export default function App() {
 
   // --- TOUCH STATE ---
   const touchRef = useRef(createTouchState());
-  const clearHeldControlsForShop = useCallback(() => { keysRef.current.clear(); jumpKeysHeldRef.current.clear(); touchRef.current.left = false; touchRef.current.right = false; touchRef.current.jumpHeld = false; touchRef.current.vineUp = false; touchRef.current.vineDown = false; }, []);
+  const clearHeldControlsForShop = useCallback(() => {
+    jumpKeysHeldRef.current.clear();
+    spaceKeyDownRef.current = false;
+    wasJumpDownRef.current = false;
+    wasJungleUpRef.current = false;
+    const t = touchRef.current;
+    t.held = {};
+    lastTouchJumpTapRef.current = t.taps.jump ?? 0;
+    lastVineGrabTapRef.current = t.taps.vineUp ?? 0;
+  }, []);
   const openTradingPost = useCallback(() => { if (shopExitCooldownRef.current > 0) return; clearHeldControlsForShop(); pauseJungleAmbience(); isTradingPostOpenRef.current = true; setIsTradingPostOpen(true); }, [clearHeldControlsForShop]);
   const closeTradingPost = useCallback(() => { clearHeldControlsForShop(); shopExitCooldownRef.current = 0.45; isTradingPostOpenRef.current = false; setIsTradingPostOpen(false); if (jungleLevel1Ref.current) { jungleLevel1Ref.current = {...jungleLevel1Ref.current, vx: 0, vy: 0, playerX: 3810 - 17, playerY: 285 - 44}; } resumeJungleAmbience(jungleLevel1Ref.current?.playerX); }, [clearHeldControlsForShop]);
   const showTouchControls = useTouchMode(touchRef);
@@ -3083,9 +3092,9 @@ export default function App() {
 
   useEffect(() => {
     if (!isWorld3JungleActive || gameState.status !== 'PLAYING') stopJungleAmbience();
-    else if (isGameMenuOpen || isHowToPlayOpen) pauseJungleAmbience();
+    else if (isGameMenuOpen || isHowToPlayOpen || isTradingPostOpen) pauseJungleAmbience();
     else resumeJungleAmbience(jungleLevel1Ref.current?.playerX);
-  }, [isWorld3JungleActive, gameState.status, isGameMenuOpen, isHowToPlayOpen]);
+  }, [isWorld3JungleActive, gameState.status, isGameMenuOpen, isHowToPlayOpen, isTradingPostOpen]);
   useEffect(() => () => stopJungleAmbience(), []);
 
   // Crucial cleanup: stop Captain Cake voices, pending cues, and dizzy rattle
@@ -3179,6 +3188,28 @@ export default function App() {
       if (jk) {
         jumpKeysHeldRef.current.add(jk);
         if (jk === 'Space') spaceKeyDownRef.current = true;
+      }
+      if (
+        !e.repeat &&
+        (e.code === 'ArrowUp' || e.code === 'KeyW' || e.key === 'w' || e.key === 'W') &&
+        isWorld3JungleActiveRef.current &&
+        !isTradingPostOpenRef.current &&
+        shopExitCooldownRef.current <= 0 &&
+        gameStateRef.current.status === 'PLAYING' &&
+        !isGameMenuOpenRef.current &&
+        !isHowToPlayOpenRef.current &&
+        jungleLevel1Ref.current &&
+        isPlayerNearShopEntrance(
+          jungleLevel1Ref.current.playerX,
+          jungleLevel1Ref.current.playerY,
+          34,
+          44,
+          TANGLEWOOD_TRADING_POST.entrance,
+        )
+      ) {
+        e.preventDefault();
+        openTradingPost();
+        return;
       }
       // Edge-triggered interact keys for Star Town / Spud's Style Shop (E, W, ArrowUp, Enter)
       if (
@@ -4135,16 +4166,12 @@ export default function App() {
     setRunBreakdown(awardLevelComplete(stageKey));
 
     const isFinalBoss = Boolean(w.levelDef.isBossLevel);
-    const completedState: GameState = {
-      ...gameStateRef.current,
+    setGameState((prev) => ({
+      ...prev,
       status: isFinalBoss ? 'VICTORY' : 'LEVEL_COMPLETE',
       score: w.score,
       lives: w.hearts,
-    };
-    // Fixed-step updates can run several times before React renders. Publish
-    // completion immediately so a defeated boss cannot restart the flag sequence.
-    gameStateRef.current = completedState;
-    setGameState(completedState);
+    }));
   };
 
   // Shared hero platforming step inside any compact secret room (identical Potato & Carrot physics!)
@@ -5169,14 +5196,6 @@ export default function App() {
     }
 
     const isWorld2Active = w.world2.stage !== null;
-    // Recover a stale/restarted flag cutscene after Captain Cake's victory.
-    // Once planted, it must never block the live Staff Only door reveal.
-    if (!isWorld2Active && w.levelDef.isBossLevel && w.victoryFlagPlanted &&
-        gameStateRef.current.status === 'VICTORY' && w.goalCutscene.active) {
-      w.goalCutscene.active = false;
-      w.goalCutscene.phase = 'done';
-      w.goalCutscene.unfurlProgress = 1;
-    }
     const isBossVictoryExplore =
       !isWorld2Active &&
       gameStateRef.current.status === 'VICTORY' &&
@@ -6876,11 +6895,7 @@ export default function App() {
       if (dr.stage === 'drawing_door') {
         if (!dr.scratchPlayed) {
           dr.scratchPlayed = true;
-          try {
-            gameAudio.playPencilScratch();
-          } catch (err) {
-            console.warn('Staff door pencil sound unavailable:', err);
-          }
+          gameAudio.playPencilScratch();
         }
         dr.doorDrawProgress = clamp(
           (Number.isFinite(dr.doorDrawProgress) ? dr.doorDrawProgress : 0) + dt / 1.1,
@@ -6956,17 +6971,13 @@ export default function App() {
       } else if (dr.stage === 'showing_sign') {
         if (!dr.signPopPlayed) {
           dr.signPopPlayed = true;
-          try {
-            gameAudio.playTone({
-              type: 'triangle',
-              freq: 440,
-              freqTo: 690,
-              dur: 0.14,
-              gain: 0.085,
-            });
-          } catch (err) {
-            console.warn('Staff door sign sound unavailable:', err);
-          }
+          gameAudio.playTone({
+            type: 'triangle',
+            freq: 440,
+            freqTo: 690,
+            dur: 0.14,
+            gain: 0.085,
+          });
         }
         dr.signProgress = clamp(dr.signProgress + dt / 0.52, 0, 1);
         dr.pencilVisible = dr.signProgress < 0.55;
@@ -6992,11 +7003,7 @@ export default function App() {
         dr.pencilVy = 0;
         if (!dr.creakPlayed) {
           dr.creakPlayed = true;
-          try {
-            gameAudio.playDoorUnlockCreak();
-          } catch (err) {
-            console.warn('Staff door creak unavailable:', err);
-          }
+          gameAudio.playDoorUnlockCreak();
         }
         dr.openProgress = clamp(dr.openProgress + dt / 0.75, 0, 1);
         if (dr.openProgress >= 1) {
@@ -8799,7 +8806,7 @@ export default function App() {
           {...b.animState, currentAction: 'defeated'},
           dt,
         );
-        if (b.settleProgress >= 1 && onFloor && !w.goalCutscene.active && !w.victoryFlagPlanted) {
+        if (b.settleProgress >= 1 && onFloor && !w.goalCutscene.active) {
           const plateX = w.levelDef.plateX ?? 1055;
           beginFlagCutscene(w, plateX - 185, floor);
           return;
@@ -13092,8 +13099,8 @@ export default function App() {
       )}
 
       {/* AUDIO SETUP OVERLAY */}
-      {isWorld3JungleActive && gameState.status === 'PLAYING' && !isTradingPostOpen && jungleLevel1Ref.current && isPlayerNearShopEntrance(jungleLevel1Ref.current.playerX, jungleLevel1Ref.current.playerY, 34, 44, TANGLEWOOD_TRADING_POST.entrance) && (<button type="button" onClick={openTradingPost} className="fixed bottom-24 right-4 z-30 min-h-[48px] rounded-2xl border-[3px] border-[#2d2822] bg-[#f7d97e] px-4 py-2 text-sm font-bold text-[#2d2822] shadow-[3px_4px_0_#2d2822]" style={{fontFamily: THEME.fontDisplay}}>Enter Shop</button>)}
-      {isTradingPostOpen && jungleLevel1Ref.current && (<TanglewoodTradingPostModal shop={TANGLEWOOD_TRADING_POST} hearts={jungleLevel1Ref.current.hearts} maxHearts={jungleLevel1Ref.current.maxHearts} onRestoreHearts={(newHearts) => { if (!jungleLevel1Ref.current) return; jungleLevel1Ref.current = {...jungleLevel1Ref.current, hearts: newHearts}; setGameState((prev) => ({...prev, lives: newHearts})); }} onEquipItem={(_slot, itemId) => { if (itemId === 'hat_explorer') { const updated = saveSelectedHat('explorer'); progressRef.current = updated; setProgressState(updated); } }} onClose={closeTradingPost} />)}
+      {isWorld3JungleActive && gameState.status === 'PLAYING' && !isTradingPostOpen && jungleLevel1Ref.current && isPlayerNearShopEntrance(jungleLevel1Ref.current.playerX, jungleLevel1Ref.current.playerY, 34, 44, TANGLEWOOD_TRADING_POST.entrance) && (<button type="button" onPointerDown={(e) => { e.stopPropagation(); }} onClick={(e) => { e.stopPropagation(); openTradingPost(); }} className="fixed bottom-24 right-4 z-40 touch-none min-h-[48px] rounded-2xl border-[3px] border-[#2d2822] bg-[#f7d97e] px-4 py-2 text-sm font-bold text-[#2d2822] shadow-[3px_4px_0_#2d2822]" style={{fontFamily: THEME.fontDisplay}}>Enter Shop</button>)}
+      {isTradingPostOpen && jungleLevel1Ref.current && (<TanglewoodTradingPostModal shop={TANGLEWOOD_TRADING_POST} hearts={jungleLevel1Ref.current.hearts} maxHearts={jungleLevel1Ref.current.maxHearts} onRestoreHearts={(newHearts) => { if (!jungleLevel1Ref.current) return; jungleLevel1Ref.current = {...jungleLevel1Ref.current, hearts: newHearts}; setGameState((prev) => ({...prev, lives: newHearts})); }} onEquipItem={(_slot, itemId) => { if (itemId === 'hat_explorer') { const updated = saveSelectedHat('explorer'); selectedHatRef.current = updated.selectedHat; setProgress(updated); } }} onClose={closeTradingPost} />)}
       {isAudioSetupOpen && (
         <AudioSetupModal
           snapshot={customAudioSnap}
