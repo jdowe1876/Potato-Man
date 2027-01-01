@@ -47,6 +47,9 @@ import {
   renderJungleLevel1, stepJungleLevel1, WORLD3_RESERVED_STAGES,
   WORLD3_STAGE_IDS, type JungleLevel1State,
 } from './jungleLevel1';
+import {TanglewoodTradingPostModal} from './TanglewoodTradingPostModal';
+import {TANGLEWOOD_TRADING_POST} from './tanglewoodTradingPost';
+import {isPlayerNearShopEntrance} from './shopSystem';
 import {createInitialPlayerVineState} from './jungleVines';
 import {
   onJungleRespawn,
@@ -2062,6 +2065,9 @@ export default function App() {
 
   // --- TOUCH STATE ---
   const touchRef = useRef(createTouchState());
+  const clearHeldControlsForShop = useCallback(() => { keysRef.current.clear(); jumpKeysHeldRef.current.clear(); touchRef.current.left = false; touchRef.current.right = false; touchRef.current.jumpHeld = false; touchRef.current.vineUp = false; touchRef.current.vineDown = false; }, []);
+  const openTradingPost = useCallback(() => { if (shopExitCooldownRef.current > 0) return; clearHeldControlsForShop(); pauseJungleAmbience(); isTradingPostOpenRef.current = true; setIsTradingPostOpen(true); }, [clearHeldControlsForShop]);
+  const closeTradingPost = useCallback(() => { clearHeldControlsForShop(); shopExitCooldownRef.current = 0.45; isTradingPostOpenRef.current = false; setIsTradingPostOpen(false); if (jungleLevel1Ref.current) { jungleLevel1Ref.current = {...jungleLevel1Ref.current, vx: 0, vy: 0, playerX: 3810 - 17, playerY: 285 - 44}; } resumeJungleAmbience(jungleLevel1Ref.current?.playerX); }, [clearHeldControlsForShop]);
   const showTouchControls = useTouchMode(touchRef);
 
   // --- SHARED MENU & AUDIO STATES ---
@@ -2124,6 +2130,9 @@ export default function App() {
   const [isWorld3JungleActive, setIsWorld3JungleActive] = useState(false);
   const isWorld3JungleActiveRef = useRef(false);
   const jungleLevel1Ref = useRef<JungleLevel1State | null>(null);
+  const [isTradingPostOpen, setIsTradingPostOpen] = useState(false);
+  const isTradingPostOpenRef = useRef(false);
+  const shopExitCooldownRef = useRef(0);
   const [jungleVineHud, setJungleVineHud] = useState<'hidden' | 'near' | 'holding' | 'airborne'>('hidden');
   const jungleVineHudRef = useRef<typeof jungleVineHud>('hidden');
   const wasJungleUpRef = useRef(false);
@@ -5041,7 +5050,9 @@ export default function App() {
 
   // --- MAIN FIXED-STEP UPDATE ---
   const update = (dt: number) => {
+    if (shopExitCooldownRef.current > 0) shopExitCooldownRef.current = Math.max(0, shopExitCooldownRef.current - dt);
     const jungle = jungleLevel1Ref.current;
+    if (isTradingPostOpenRef.current && jungle) { pauseJungleAmbience(); return; }
     if (isWorld3JungleActiveRef.current && jungle) {
       if (gameStateRef.current.status !== 'PLAYING' || isGameMenuOpenRef.current || isHowToPlayOpenRef.current) return;
       if (jungleArrivalFadeRef.current > 0) {
@@ -13057,6 +13068,8 @@ export default function App() {
       )}
 
       {/* AUDIO SETUP OVERLAY */}
+      {isWorld3JungleActive && gameState.status === 'PLAYING' && !isTradingPostOpen && jungleLevel1Ref.current && isPlayerNearShopEntrance(jungleLevel1Ref.current.playerX, jungleLevel1Ref.current.playerY, 34, 44, TANGLEWOOD_TRADING_POST.entrance) && (<button type="button" onClick={openTradingPost} className="fixed bottom-24 right-4 z-30 min-h-[48px] rounded-2xl border-[3px] border-[#2d2822] bg-[#f7d97e] px-4 py-2 text-sm font-bold text-[#2d2822] shadow-[3px_4px_0_#2d2822]" style={{fontFamily: THEME.fontDisplay}}>Enter Shop</button>)}
+      {isTradingPostOpen && jungleLevel1Ref.current && (<TanglewoodTradingPostModal shop={TANGLEWOOD_TRADING_POST} hearts={jungleLevel1Ref.current.hearts} maxHearts={jungleLevel1Ref.current.maxHearts} onRestoreHearts={(newHearts) => { if (!jungleLevel1Ref.current) return; jungleLevel1Ref.current = {...jungleLevel1Ref.current, hearts: newHearts}; setGameState((prev) => ({...prev, lives: newHearts})); }} onEquipItem={(_slot, itemId) => { if (itemId === 'hat_explorer') { const updated = saveSelectedHat('explorer'); progressRef.current = updated; setProgressState(updated); } }} onClose={closeTradingPost} />)}
       {isAudioSetupOpen && (
         <AudioSetupModal
           snapshot={customAudioSnap}

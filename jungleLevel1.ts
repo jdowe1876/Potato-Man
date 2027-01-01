@@ -5,6 +5,7 @@
 import type {HeroKind} from './levelData';
 import type {HatId} from './progression';
 import {drawHeroHat} from './progression';
+import {drawTanglewoodTradingPostExterior} from './tanglewoodTradingPost';
 import type {SpriteRenderer} from './SpriteRenderer';
 import {
   createInitialPlayerVineState, createInitialVineStates,
@@ -865,6 +866,7 @@ export function renderJungleLevel1(
   for (const rz of state.reservedZones) {
     if (rz.kind === 'hidden_treehouse') {
       drawHiddenTreehouseProp(ctx, rz.x, rz.y, timeSec);
+      drawTanglewoodTradingPostExterior(ctx, rz.x, rz.y, timeSec, Math.abs(state.playerX + 17 - (rz.x + rz.w * 0.5)) <= 95 && Math.abs(state.playerY + 44 - (rz.y + rz.h)) <= 85);
 
     }
   }

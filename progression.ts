@@ -2,6 +2,7 @@
 /* eslint-disable */
 import {THEME} from './constants';
 import {HeroKind} from './levelData';
+import {loadWallet} from './economy';
 import {LEVEL_STARS_STORAGE_KEY} from './rewards';
 
 // ============================================================================
@@ -20,7 +21,7 @@ import {LEVEL_STARS_STORAGE_KEY} from './rewards';
 
 export const PROGRESS_STORAGE_KEY = 'potato_sketch_progress_v1';
 
-export type HatId = 'none' | 'hardhat' | 'crown' | 'sunglasses';
+export type HatId = 'none' | 'hardhat' | 'crown' | 'sunglasses' | 'explorer';
 
 export interface HatDef {
   id: HatId;
@@ -34,6 +35,7 @@ export const HAT_DEFS: HatDef[] = [
   {id: 'hardhat', name: 'Construction Hardhat', shortName: 'Hardhat', requiredStars: 6},
   {id: 'crown', name: 'Paper Crown', shortName: 'Crown', requiredStars: 12},
   {id: 'sunglasses', name: 'Cool Sketch Sunglasses', shortName: 'Shades', requiredStars: 18},
+  {id: 'explorer', name: 'Explorer Hat', shortName: 'Explorer', requiredStars: 0},
 ];
 
 export const VALID_HAT_IDS: ReadonlySet<string> = new Set(
@@ -142,7 +144,11 @@ export function getTotalBestStars(stars: Record<string, number>): number {
   return sum;
 }
 
+export function hasExplorerHatInWallet(): boolean {
+  try { return loadWallet().ownedItems.includes('hat_explorer'); } catch { return false; }
+}
 export function isHatUnlocked(hatId: HatId, totalBestStars: number): boolean {
+  if (hatId === 'explorer') return hasExplorerHatInWallet();
   const def = HAT_DEFS.find((h) => h.id === hatId);
   if (!def) return false;
   return totalBestStars >= def.requiredStars;
@@ -357,6 +363,7 @@ export function formatTime(seconds: number): string {
 export function getHatTopClearance(hatId: HatId): number {
   if (hatId === 'hardhat') return 18;
   if (hatId === 'crown') return 20;
+  if (hatId === 'explorer') return 18;
   return 0;
 }
 
@@ -549,6 +556,19 @@ export function drawHeroHat(
     return;
   }
 
+  if (hatId === 'explorer') {
+    const perchY = topY + height * (isCarrot ? 0.175 : 0.09);
+    const scale = isCarrot ? 0.86 : 1.0;
+    ctx.translate(cx, perchY);
+    ctx.scale(facingDir * scale, scale);
+    ctx.rotate(hurtTilt * facingDir + Math.sin(time * 3.4) * 0.02);
+    ctx.fillStyle = '#cfa064'; ctx.strokeStyle = THEME.ink; ctx.lineWidth = 2.6;
+    ctx.beginPath(); ctx.ellipse(0, 4 + boil * 0.25, 28, 6.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#dfb579';
+    ctx.beginPath(); ctx.arc(0, 2, 17.5, Math.PI, 0, false); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#5d8c4a'; ctx.fillRect(-17.5, -3.5, 35, 6.5); ctx.strokeRect(-17.5, -3.5, 35, 6.5);
+    ctx.restore(); return;
+  }
   // 'crown' — Crinkled folded golden-cream sketchbook paper crown!
   const perchY = topY + height * (isCarrot ? 0.155 : 0.065);
   const scale = isCarrot ? 0.88 : 1.0;
