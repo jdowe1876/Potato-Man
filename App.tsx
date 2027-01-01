@@ -4135,12 +4135,16 @@ export default function App() {
     setRunBreakdown(awardLevelComplete(stageKey));
 
     const isFinalBoss = Boolean(w.levelDef.isBossLevel);
-    setGameState((prev) => ({
-      ...prev,
+    const completedState: GameState = {
+      ...gameStateRef.current,
       status: isFinalBoss ? 'VICTORY' : 'LEVEL_COMPLETE',
       score: w.score,
       lives: w.hearts,
-    }));
+    };
+    // Fixed-step updates can run several times before React renders. Publish
+    // completion immediately so a defeated boss cannot restart the flag sequence.
+    gameStateRef.current = completedState;
+    setGameState(completedState);
   };
 
   // Shared hero platforming step inside any compact secret room (identical Potato & Carrot physics!)
@@ -5165,6 +5169,14 @@ export default function App() {
     }
 
     const isWorld2Active = w.world2.stage !== null;
+    // Recover a stale/restarted flag cutscene after Captain Cake's victory.
+    // Once planted, it must never block the live Staff Only door reveal.
+    if (!isWorld2Active && w.levelDef.isBossLevel && w.victoryFlagPlanted &&
+        gameStateRef.current.status === 'VICTORY' && w.goalCutscene.active) {
+      w.goalCutscene.active = false;
+      w.goalCutscene.phase = 'done';
+      w.goalCutscene.unfurlProgress = 1;
+    }
     const isBossVictoryExplore =
       !isWorld2Active &&
       gameStateRef.current.status === 'VICTORY' &&
@@ -6864,7 +6876,11 @@ export default function App() {
       if (dr.stage === 'drawing_door') {
         if (!dr.scratchPlayed) {
           dr.scratchPlayed = true;
-          gameAudio.playPencilScratch();
+          try {
+            gameAudio.playPencilScratch();
+          } catch (err) {
+            console.warn('Staff door pencil sound unavailable:', err);
+          }
         }
         dr.doorDrawProgress = clamp(
           (Number.isFinite(dr.doorDrawProgress) ? dr.doorDrawProgress : 0) + dt / 1.1,
@@ -6940,13 +6956,17 @@ export default function App() {
       } else if (dr.stage === 'showing_sign') {
         if (!dr.signPopPlayed) {
           dr.signPopPlayed = true;
-          gameAudio.playTone({
-            type: 'triangle',
-            freq: 440,
-            freqTo: 690,
-            dur: 0.14,
-            gain: 0.085,
-          });
+          try {
+            gameAudio.playTone({
+              type: 'triangle',
+              freq: 440,
+              freqTo: 690,
+              dur: 0.14,
+              gain: 0.085,
+            });
+          } catch (err) {
+            console.warn('Staff door sign sound unavailable:', err);
+          }
         }
         dr.signProgress = clamp(dr.signProgress + dt / 0.52, 0, 1);
         dr.pencilVisible = dr.signProgress < 0.55;
@@ -6972,7 +6992,11 @@ export default function App() {
         dr.pencilVy = 0;
         if (!dr.creakPlayed) {
           dr.creakPlayed = true;
-          gameAudio.playDoorUnlockCreak();
+          try {
+            gameAudio.playDoorUnlockCreak();
+          } catch (err) {
+            console.warn('Staff door creak unavailable:', err);
+          }
         }
         dr.openProgress = clamp(dr.openProgress + dt / 0.75, 0, 1);
         if (dr.openProgress >= 1) {
@@ -8775,7 +8799,7 @@ export default function App() {
           {...b.animState, currentAction: 'defeated'},
           dt,
         );
-        if (b.settleProgress >= 1 && onFloor && !w.goalCutscene.active) {
+        if (b.settleProgress >= 1 && onFloor && !w.goalCutscene.active && !w.victoryFlagPlanted) {
           const plateX = w.levelDef.plateX ?? 1055;
           beginFlagCutscene(w, plateX - 185, floor);
           return;
