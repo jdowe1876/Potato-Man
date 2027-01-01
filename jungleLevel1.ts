@@ -597,8 +597,17 @@ function drawJungleParallaxLayers(
   }
   ctx.restore();
 }
+let jungleTreeArt: HTMLImageElement | null = null;
 
-let jungleMonkeyArt: HTMLImageElement | null = null;
+function getJungleTreeArt(): HTMLImageElement | null {
+  if (typeof Image === 'undefined') return null;
+  if (jungleTreeArt === null) {
+    jungleTreeArt = new Image();
+    jungleTreeArt.src = './assets/jungle_vine_tree.png';
+  }
+  return jungleTreeArt.complete &&
+    jungleTreeArt.naturalWidth > 0 ? jungleTreeArt : null;
+}let jungleMonkeyArt: HTMLImageElement | null = null;
 function getJungleMonkeyArt(): HTMLImageElement | null {
   if (typeof Image === 'undefined') return null;
   if (jungleMonkeyArt === null) {
