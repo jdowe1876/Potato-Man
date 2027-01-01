@@ -21,6 +21,7 @@ export interface TanglewoodTradingPostModalProps {
 }
 
 const SHOP_INTERIOR_BG_URL = './assets/tanglewood_shop_interior.png';
+const COCO_SHOPKEEPER_URL = './assets/coco_shopkeeper.png';
 
 const SketchMerchArtwork: React.FC<{icon: ShopItemDef['icon']}> = ({icon}) => {
   switch (icon) {
@@ -185,28 +186,31 @@ export const TanglewoodTradingPostModal: React.FC<TanglewoodTradingPostModalProp
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col justify-between overflow-y-auto bg-[#263823] px-3 py-2.5 sm:px-6 sm:py-4"
+      className="fixed inset-0 z-50 overflow-y-auto bg-[#263823] px-3 py-2.5 sm:px-6 sm:py-4"
       role="dialog"
       aria-modal="true"
       aria-label={shop.name}
     >
-      {/* Full-screen colored-pencil shop interior backdrop */}
-      {!bgLoadFailed && (
-        <img
-          src={SHOP_INTERIOR_BG_URL}
-          alt=""
-          aria-hidden="true"
-          onError={() => setBgLoadFailed(true)}
-          className="pointer-events-none fixed inset-0 h-full w-full object-cover object-center"
-        />
-      )}
-      <div
-        className="pointer-events-none fixed inset-0 bg-gradient-to-b from-[#1e2d1d]/20 via-transparent to-[#1c2619]/55"
-        aria-hidden="true"
-      />
-
+      {/* The illustration and its overlays share one uncropped coordinate system.
+          The percentage positions below are relative to the original 1672 × 941 artwork. */}
+      <style>{`
+        .tanglewood-coco-layout { width: 100%; max-width: 1152px; margin: 0 auto; }
+        .tanglewood-coco-scene { container-type: inline-size; }
+        .tanglewood-coco-title { font-size: clamp(10px, 2.4vw, 29px); }
+        .tanglewood-coco-dialogue { font-size: clamp(10px, 1.25vw, 15px); }
+        .tanglewood-coco-speaker { font-size: clamp(9px, 1vw, 12px); }
+        @supports (font-size: 1cqw) {
+          .tanglewood-coco-title { font-size: clamp(10px, 2.6cqw, 30px); }
+          .tanglewood-coco-dialogue { font-size: clamp(10px, 1.35cqw, 15px); }
+          .tanglewood-coco-speaker { font-size: clamp(9px, 1.1cqw, 12px); }
+        }
+        @media (max-width: 480px) {
+          .tanglewood-coco-dialogue { padding: 4px 6px; }
+        }
+      `}</style>
+      <div className="tanglewood-coco-layout">
       {/* Top HUD: Hearts, Wallet, and Wooden Exit Button */}
-      <div className="relative z-20 mx-auto flex w-full max-w-6xl items-center justify-end gap-2">
+      <div className="relative z-20 mx-auto mb-2 flex w-full items-center justify-end gap-2">
         <span
           className="rounded-full border-[2.5px] border-[#2d2822] bg-[#fff5d6]/95 px-3 py-1 text-xs sm:text-sm font-bold text-[#932e27] shadow-[2px_3px_0_#2d2822]"
           style={{fontFamily: THEME.fontDisplay}}
@@ -229,40 +233,70 @@ export const TanglewoodTradingPostModal: React.FC<TanglewoodTradingPostModalProp
         </button>
       </div>
 
-      {/* Background Wooden Sign Title + Coco Spider Monkey Counter Stage */}
-      <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-end pt-2 sm:pt-4">
-        {/* Title placed directly across the large wooden sign in the upper scene */}
-        <div className="pointer-events-none mx-auto mt-1 sm:mt-3 flex w-full max-w-2xl justify-center">
-          <div className="rounded-xl border-2 border-[#3b2818]/45 bg-[#d6a365]/80 px-5 py-1.5 sm:px-8 sm:py-2 shadow-[0_3px_0_rgba(45,40,34,0.35)] backdrop-blur-[1px]">
-            <h2
-              className="text-center text-lg sm:text-3xl font-bold tracking-wide text-[#2d1d10]"
-              style={{
-                fontFamily: THEME.fontDisplay,
-                textShadow: '0 1px 0 rgba(255, 245, 214, 0.65)',
-              }}
-            >
-              {shop.name}
-            </h2>
-          </div>
-        </div>
+      {/* The scene never uses object-cover: the title, Coco and dialogue stay
+          registered to the same artwork at every viewport size. */}
+      <div className="relative w-full">
+        <div
+          className="tanglewood-coco-scene relative w-full overflow-hidden bg-[#75502f]"
+          style={{paddingTop: '56.279904306220%'}}
+        >
+          {!bgLoadFailed && (
+            <img
+              src={SHOP_INTERIOR_BG_URL}
+              alt=""
+              aria-hidden="true"
+              onError={() => setBgLoadFailed(true)}
+              className="pointer-events-none absolute inset-0 h-full w-full object-contain"
+            />
+          )}
 
-        {/* Coco (friendly spider monkey shopkeeper) + parchment speech bubble behind counter */}
-        <div className="relative mt-auto flex flex-col sm:flex-row items-center sm:items-end justify-center gap-2 sm:gap-4 px-2 pb-2 sm:pb-3">
+          {/* Lettering painted directly onto the existing upper wooden sign. */}
+          <h2
+            className="tanglewood-coco-title pointer-events-none absolute m-0 text-center font-bold leading-none text-[#382313]"
+            style={{
+              left: '32.5%',
+              top: '6.5%',
+              width: '34%',
+              transform: 'translateY(-50%)',
+              fontFamily: THEME.fontDisplay,
+              textShadow: '0 1px 0 rgba(255, 232, 170, 0.65)',
+            }}
+          >
+            {shop.name}
+          </h2>
+
+          {/* Dedicated transparent artwork; the lower arms overlap the counter lip. */}
           <img
-            src={shop.shopkeeperArtUrl}
+            src={COCO_SHOPKEEPER_URL}
             alt={`${shop.shopkeeperName} — friendly spider monkey shopkeeper`}
-            className="pointer-events-none h-36 sm:h-52 md:h-56 w-auto shrink-0 object-contain object-bottom drop-shadow-[0_6px_8px_rgba(24,20,15,0.45)]"
+            className="pointer-events-none absolute block h-auto object-contain"
+            style={{
+              left: '27%',
+              top: '22.1%',
+              width: '32.5%',
+            }}
           />
 
-          <div className="relative max-w-md rounded-2xl border-[2.5px] border-[#2d2822] bg-[#fbf0d7]/95 px-4 py-2.5 shadow-[3px_4px_0_#2d2822]">
+          <div
+            className="tanglewood-coco-dialogue absolute z-10 overflow-y-auto rounded-xl border-2 border-[#2d2822] bg-[#fbf0d7]/95 px-2.5 py-1.5 shadow-[2px_3px_0_#2d2822] sm:px-3 sm:py-2"
+            style={{
+              left: '59%',
+              top: '26%',
+              width: '29%',
+              maxHeight: '35%',
+              boxSizing: 'border-box',
+              WebkitOverflowScrolling: 'touch',
+            }}
+            role="status"
+          >
             <div
-              className="text-[11px] font-bold uppercase tracking-wider text-[#6e4724]"
+              className="tanglewood-coco-speaker font-bold uppercase tracking-wider text-[#6e4724]"
               style={{fontFamily: THEME.fontDisplay}}
             >
               {shop.shopkeeperName}
             </div>
             <p
-              className={`mt-0.5 text-xs sm:text-sm font-semibold leading-snug ${
+              className={`mt-0.5 font-semibold leading-snug ${
                 statusTone === 'ok'
                   ? 'text-[#25632d]'
                   : statusTone === 'warn'
@@ -277,8 +311,9 @@ export const TanglewoodTradingPostModal: React.FC<TanglewoodTradingPostModalProp
 
         {/* Lower Front-of-Counter Merchandise Cards (all 6 items preserved) */}
         <div
-          className="relative z-10 rounded-2xl border-[3px] border-[#2d2822] bg-[#b57c40]/90 p-2 sm:p-3 shadow-[4px_5px_0_#2d2822]"
+          className="relative z-10 mx-auto w-[94%] rounded-2xl border-[3px] border-[#2d2822] bg-[#b57c40]/90 p-2 sm:p-3 shadow-[4px_5px_0_#2d2822]"
           style={{
+            marginTop: '-19%',
             backgroundImage:
               'linear-gradient(180deg, rgba(196,143,84,0.94) 0%, rgba(154,104,54,0.96) 100%)',
           }}
@@ -338,6 +373,7 @@ export const TanglewoodTradingPostModal: React.FC<TanglewoodTradingPostModalProp
             })}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );
