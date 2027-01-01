@@ -6,6 +6,11 @@ import type {HeroKind} from './levelData';
 import type {HatId} from './progression';
 import {drawHeroHat} from './progression';
 import type {SpriteRenderer} from './SpriteRenderer';
+import {
+  createInitialPlayerVineState, createInitialVineStates,
+  renderInteractiveVines, stepInteractiveVines,
+  type InteractiveVineRuntime, type PlayerVineState,
+} from './jungleVines';
 
 export const WORLD3_STAGE_IDS = {
   level1: 'world3_level1',
@@ -72,6 +77,9 @@ export interface JungleInputState {
   right: boolean;
   jumpPressed: boolean;
   jumpHeld: boolean;
+  up?: boolean;
+  down?: boolean;
+  grabPressed?: boolean;
 }
 
 export interface JungleLevel1State {
@@ -86,6 +94,9 @@ export interface JungleLevel1State {
   onGround: boolean;
   coyoteSec: number;
   jumpBufferSec: number;
+  vines: InteractiveVineRuntime[];
+  playerVine: PlayerVineState;
+  vineAirborne: boolean;
   hearts: number;
   maxHearts: number;
   gameOver: boolean;
@@ -162,6 +173,9 @@ export function createInitialJungleLevel1State(
     onGround: true,
     coyoteSec: 0.10,
     jumpBufferSec: 0,
+    vines: createInitialVineStates(),
+    playerVine: createInitialPlayerVineState(),
+    vineAirborne: false,
     hearts: JUNGLE_STARTING_HEARTS,
     maxHearts: JUNGLE_STARTING_HEARTS,
     gameOver: false,
@@ -197,6 +211,8 @@ export function stepJungleLevel1(
   const dt = Math.min(Math.max(dtSec, 0), 0.05);
   const next: JungleLevel1State = {
     ...state,
+    vines: state.vines.map(vine => ({...vine})),
+    playerVine: {...state.playerVine},
     checkpoints: state.checkpoints.map((c) => ({...c})),
     stars: state.stars.map((s) => ({...s})),
     elapsedSec: state.completed || state.gameOver ? state.elapsedSec : state.elapsedSec + dt,
@@ -212,48 +228,79 @@ export function stepJungleLevel1(
   const playerW = 34;
   const playerH = 44;
 
-  if (input.left && !input.right) {
-    next.vx = -moveSpeed;
-    next.facing = -1;
-  } else if (input.right && !input.left) {
-    next.vx = moveSpeed;
-    next.facing = 1;
-  } else {
-    next.vx *= Math.pow(0.001, dt);
-    if (Math.abs(next.vx) < 4) next.vx = 0;
-  }
-
-  next.coyoteSec = next.onGround ? 0.10 : Math.max(0, next.coyoteSec - dt);
-  next.jumpBufferSec = input.jumpPressed ? 0.12 : Math.max(0, next.jumpBufferSec - dt);
-  if (next.jumpBufferSec > 0 && next.coyoteSec > 0) {
-    next.vy = jumpVelocity;
+  const vineStep = stepInteractiveVines(next.vines, next.playerVine, {
+    playerX: next.playerX, playerY: next.playerY, vx: next.vx, vy: next.vy,
+    facing: next.facing, onGround: next.onGround, playerW, playerH,
+  }, {
+    left: input.left, right: input.right, up: Boolean(input.up),
+    down: Boolean(input.down), grabPressed: Boolean(input.grabPressed),
+    jumpPressed: input.jumpPressed,
+  }, dt);
+  const axis = Number(input.right) - Number(input.left);
+  if (vineStep.attached || vineStep.jumpedOff) {
+    next.playerX = vineStep.playerX;
+    next.playerY = vineStep.playerY;
+    next.vx = vineStep.vx;
+    next.vy = vineStep.vy;
+    next.facing = vineStep.facing;
     next.onGround = false;
     next.coyoteSec = 0;
     next.jumpBufferSec = 0;
+    next.vineAirborne = vineStep.jumpedOff;
   }
+  if (!vineStep.attached) {
+    if (!vineStep.jumpedOff) {
+      if (next.vineAirborne) {
+        // Preserve the tangential launch velocity, with gentle air steering.
+        if (axis) {
+          next.vx += (axis * moveSpeed - next.vx) * (1 - Math.exp(-1.8 * dt));
+          next.facing = axis < 0 ? -1 : 1;
+        } else {
+          next.vx *= Math.exp(-0.12 * dt);
+        }
+      } else {
+        if (axis) {
+          next.vx = axis * moveSpeed;
+          next.facing = axis < 0 ? -1 : 1;
+        } else {
+          next.vx *= Math.pow(0.001, dt);
+          if (Math.abs(next.vx) < 4) next.vx = 0;
+        }
+      }
 
-  next.vy = Math.min(next.vy + gravity * dt, 760);
-
-  const prevBottom = next.playerY + playerH;
-  next.playerX = Math.max(24, Math.min(JUNGLE_WORLD_WIDTH - 64, next.playerX + next.vx * dt));
-  next.playerY += next.vy * dt;
-  const nextBottom = next.playerY + playerH;
-
-  next.onGround = false;
-  if (next.vy >= 0) {
-    for (const p of next.platforms) {
-      const overlapsX = next.playerX + playerW > p.x + 4 && next.playerX < p.x + p.w - 4;
-      if (overlapsX && prevBottom <= p.y + 14 && nextBottom >= p.y) {
-        next.playerY = p.y - playerH;
-        next.vy = 0;
-        next.onGround = true;
-        break;
+      next.coyoteSec = next.onGround ? 0.10 : Math.max(0, next.coyoteSec - dt);
+      next.jumpBufferSec = input.jumpPressed ? 0.12 : Math.max(0, next.jumpBufferSec - dt);
+      if (next.jumpBufferSec > 0 && next.coyoteSec > 0) {
+        next.vy = jumpVelocity;
+        next.onGround = false;
+        next.coyoteSec = 0;
+        next.jumpBufferSec = 0;
+      }
+    }
+    next.vy = Math.min(next.vy + gravity * dt, 760);
+    const prevBottom = next.playerY + playerH;
+    next.playerX = Math.max(24, Math.min(JUNGLE_WORLD_WIDTH - 64, next.playerX + next.vx * dt));
+    next.playerY += next.vy * dt;
+    const nextBottom = next.playerY + playerH;
+    next.onGround = false;
+    if (next.vy >= 0) {
+      for (const p of next.platforms) {
+        const overlapsX = next.playerX + playerW > p.x + 4 && next.playerX < p.x + p.w - 4;
+        if (overlapsX && prevBottom <= p.y + 14 && nextBottom >= p.y) {
+          next.playerY = p.y - playerH;
+          next.vy = 0;
+          next.onGround = true;
+          next.vineAirborne = false;
+          break;
+        }
       }
     }
   }
 
   // Pit fall recovery: deduct 1 heart down to 0, triggering Game Over when depleted
   if (next.playerY > 620) {
+    next.playerVine = {...createInitialPlayerVineState(), grabCooldown: 0.2};
+    next.vineAirborne = false;
     next.hearts = Math.max(0, next.hearts - 1);
     if (next.hearts <= 0) {
       next.gameOver = true;
@@ -1035,6 +1082,8 @@ export function renderJungleLevel1(
   ctx.fill();
   ctx.stroke();
 
+  renderInteractiveVines(ctx, state.vines, state.playerVine, timeSec);
+
   // Hero (Potato or Carrot): animated SpriteRenderer + hat when available, fallback silhouette otherwise
   const isCarrot = state.hero === 'carrot';
   const drawH = isCarrot ? 92 : 86;
@@ -1050,7 +1099,8 @@ export function renderJungleLevel1(
         : Math.abs(state.vx) > 22
           ? 'run'
           : 'idle';
-  const frameIdx = Math.floor(timeSec * (action === 'run' ? 14 : 8)) % 16;
+  const holdingVine = state.playerVine.activeVineId !== null;
+  const frameIdx = holdingVine ? 4 : Math.floor(timeSec * (action === 'run' ? 14 : 8)) % 16;
 
   const renderer = options?.heroRenderer;
   const assets = options?.assets;
@@ -1059,6 +1109,10 @@ export function renderJungleLevel1(
   if (renderer && assets) {
     ctx.save();
     ctx.translate(footX, footY);
+    if (holdingVine) {
+      const vine = state.vines.find(v => v.id === state.playerVine.activeVineId);
+      if (vine) ctx.rotate(-vine.angle * .22);
+    }
     renderer.draw(
       ctx,
       {currentAction: action, currentFrame: frameIdx, timer: timeSec},

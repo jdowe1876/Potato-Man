@@ -47,6 +47,7 @@ import {
   renderJungleLevel1, stepJungleLevel1, WORLD3_RESERVED_STAGES,
   WORLD3_STAGE_IDS, type JungleLevel1State,
 } from './jungleLevel1';
+import {createInitialPlayerVineState} from './jungleVines';
 import {
   ASSETS_MANIFEST,
   BAKERY_DOOR_SPRITE_CONFIG,
@@ -2113,6 +2114,10 @@ export default function App() {
   const [isWorld3JungleActive, setIsWorld3JungleActive] = useState(false);
   const isWorld3JungleActiveRef = useRef(false);
   const jungleLevel1Ref = useRef<JungleLevel1State | null>(null);
+  const [jungleVineHud, setJungleVineHud] = useState<'hidden' | 'near' | 'holding' | 'airborne'>('hidden');
+  const jungleVineHudRef = useRef<typeof jungleVineHud>('hidden');
+  const wasJungleUpRef = useRef(false);
+  const lastVineGrabTapRef = useRef(0);
 
   const [world2Stage, setWorld2Stage] = useState<World2Stage>(null);
   const world2StageRef = useRef<World2Stage>(null);
@@ -5025,17 +5030,33 @@ export default function App() {
       }
       const input = inputRef.current;
       const t = touchRef.current;
-      const jumpHeld = Boolean(input.actions.up || spaceKeyDownRef.current || jumpKeysHeldRef.current.size > 0 || t.held.jump);
+      const keyboardUp = Boolean(input.actions.up || jumpKeysHeldRef.current.has('ArrowUp') || jumpKeysHeldRef.current.has('KeyW'));
+      const jumpHeld = Boolean(spaceKeyDownRef.current || jumpKeysHeldRef.current.has('Space') || t.held.jump);
       const touchTap = (t.taps.jump ?? 0) > lastTouchJumpTapRef.current;
       lastTouchJumpTapRef.current = t.taps.jump ?? 0;
-      const jumpPressed = (jumpHeld && !wasJumpDownRef.current) || touchTap;
+      const grabTap = (t.taps.vineUp ?? 0) > lastVineGrabTapRef.current;
+      lastVineGrabTapRef.current = t.taps.vineUp ?? 0;
+      const jumpPressed = (jumpHeld && !wasJumpDownRef.current) || touchTap ||
+        (keyboardUp && !wasJungleUpRef.current && !jungle.playerVine.activeVineId &&
+          !jungle.playerVine.nearVineId && !jungle.vineAirborne);
+      wasJungleUpRef.current = keyboardUp;
       wasJumpDownRef.current = jumpHeld;
       const next = stepJungleLevel1(jungle, {
         left: Boolean(input.actions.left || t.held.left),
         right: Boolean(input.actions.right || t.held.right),
+        up: keyboardUp || Boolean(t.held.vineUp),
+        down: Boolean(input.actions.down || t.held.vineDown),
+        grabPressed: grabTap,
         jumpPressed, jumpHeld,
       }, dt, canvasWidth / canvasHeight * 640);
       jungleLevel1Ref.current = next;
+      const vineHud = next.playerVine.activeVineId ? 'holding' :
+        next.playerVine.nearVineId ? 'near' :
+        next.vineAirborne || (!next.onGround && jungleVineHudRef.current !== 'hidden') ? 'airborne' : 'hidden';
+      if (vineHud !== jungleVineHudRef.current) {
+        jungleVineHudRef.current = vineHud;
+        setJungleVineHud(vineHud);
+      }
       let newStars = 0;
       next.stars.forEach((star, i) => {
         if (star.collected && !jungle.stars[i].collected) {
@@ -11515,6 +11536,10 @@ export default function App() {
       jungleArrivalFadeRef.current = 1;
     }
     jungleLevel1Ref.current = initialJungle;
+    jungleVineHudRef.current = 'hidden';
+    setJungleVineHud('hidden');
+    wasJungleUpRef.current = false;
+    lastVineGrabTapRef.current = 0;
     isWorld3JungleActiveRef.current = true;
     setIsWorld3JungleActive(true);
     beginWalletRun(WORLD3_STAGE_IDS.level1);
@@ -12056,6 +12081,12 @@ export default function App() {
             </div>
           )}
 
+          {isWorld3JungleActive && gameState.status === 'PLAYING' && !isGameMenuOpen && !isHowToPlayOpen && jungleVineHud !== 'hidden' && !showTouchControls && (
+            <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 pointer-events-none bg-[#fffaf0]/95 border-2 border-[#325b44] rounded-xl px-3 py-1 text-[#325b44] text-xs sm:text-sm font-bold text-center">
+              {jungleVineHud === 'holding' ? '↑ / ↓ climb · ← / → swing · Space release' : 'Hold ↑ or W to grab the vine'}
+            </div>
+          )}
+
           {/* EXPLICIT MULTI-TOUCH LEFT / RIGHT / JUMP BUTTONS (useTouchMode ONLY!) */}
           {showTouchControls &&
             (gameState.status === 'PLAYING' ||
@@ -12109,6 +12140,21 @@ export default function App() {
                   </HoldButton>
                 </div>
 
+                {isWorld3JungleActive && jungleVineHud !== 'hidden' && (
+                  <div className="absolute right-8 flex items-end gap-2"
+                    style={{bottom: 'calc(118px + env(safe-area-inset-bottom, 0px))'}}>
+                    {jungleVineHud === 'holding' && (
+                      <HoldButton touch={touchRef} name="vineDown"
+                        className="w-16 h-16 rounded-full border-2 border-[#325b44] bg-[#fffaf0]/95 text-[#325b44] font-bold text-xs shadow-[2px_3px_0_#325b44] flex items-center justify-center">
+                        DOWN ↓
+                      </HoldButton>
+                    )}
+                    <HoldButton key="vine-up" touch={touchRef} name="vineUp"
+                      className="w-16 h-16 rounded-full border-2 border-[#325b44] bg-[#d6eab1]/95 text-[#325b44] font-bold text-xs shadow-[2px_3px_0_#325b44] flex items-center justify-center">
+                      {jungleVineHud === 'holding' ? 'UP ↑' : 'GRAB'}
+                    </HoldButton>
+                  </div>
+                )}
                 {/* Right thumb: Jump HoldButton */}
                 <div
                   className="absolute right-8 flex flex-wrap justify-end items-end gap-3 max-w-[calc(50%-40px)]"
@@ -12117,7 +12163,7 @@ export default function App() {
                     touch={touchRef}
                     name="jump"
                     className="w-20 h-20 rounded-full border-2 border-[#2d2822] bg-[#f7c948]/85 text-[#2d2822] font-bold text-sm shadow-[2px_3px_0_#2d2822] flex items-center justify-center shrink-0">
-                    <span style={{fontFamily: THEME.fontDisplay}}>{isWorld2Level4 && bossVineExploring ? 'CLIMB' : 'JUMP'}</span>
+                    <span style={{fontFamily: THEME.fontDisplay}}>{isWorld2Level4 && bossVineExploring ? 'CLIMB' : isWorld3JungleActive && jungleVineHud === 'holding' ? 'RELEASE' : 'JUMP'}</span>
                   </HoldButton>
                 </div>
               </div>
@@ -12868,7 +12914,9 @@ export default function App() {
                     setIsGameMenuOpen(false);
                     if (isWorld3JungleActive && jungleLevel1Ref.current) {
                       const j = jungleLevel1Ref.current;
-                      jungleLevel1Ref.current = {...j, playerX: j.activeRespawnX, playerY: j.activeRespawnY, vx: 0, vy: 0, onGround: false, coyoteSec: 0, jumpBufferSec: 0};
+                      jungleLevel1Ref.current = {...j, playerX: j.activeRespawnX, playerY: j.activeRespawnY, vx: 0, vy: 0, onGround: false, coyoteSec: 0, jumpBufferSec: 0, playerVine: {...createInitialPlayerVineState(), grabCooldown: 0.2}, vineAirborne: false};
+                      jungleVineHudRef.current = 'hidden';
+                      setJungleVineHud('hidden');
                       return;
                     }
                     const w = worldRef.current;
