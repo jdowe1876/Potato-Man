@@ -49,6 +49,16 @@ import {
 } from './jungleLevel1';
 import {createInitialPlayerVineState} from './jungleVines';
 import {
+  onJungleRespawn,
+  playJungleFootstep, playJungleLand, playVineGrab, playVineClimb,
+  playVineRelease, updateVineSwingWhoosh, playJungleWaterSplash,
+  pauseJungleAmbience,
+  resumeJungleAmbience,
+  startJungleAmbience,
+  stopJungleAmbience,
+  updateJungleAmbience,
+} from './jungleAudio';
+import {
   ASSETS_MANIFEST,
   BAKERY_DOOR_SPRITE_CONFIG,
   BRAWLER_PILLAR_SPRITE_CONFIG,
@@ -3062,6 +3072,13 @@ export default function App() {
     };
   }, [customAudioSnap.activeVoice, musicMuted, sfxMuted]);
 
+  useEffect(() => {
+    if (!isWorld3JungleActive || gameState.status !== 'PLAYING') stopJungleAmbience();
+    else if (isGameMenuOpen || isHowToPlayOpen) pauseJungleAmbience();
+    else resumeJungleAmbience(jungleLevel1Ref.current?.playerX);
+  }, [isWorld3JungleActive, gameState.status, isGameMenuOpen, isHowToPlayOpen]);
+  useEffect(() => () => stopJungleAmbience(), []);
+
   // Crucial cleanup: stop Captain Cake voices, pending cues, and dizzy rattle
   // on pause, menu open, exit, or non-PLAYING status; preserve Captain Cake Defeated
   // while the Victory screen transitions in; resume intro safely on unpause.
@@ -3256,9 +3273,11 @@ export default function App() {
   // Starts any run cleanly (level 1 = Practice, 2..5 = Regular Levels 1..4)
   const startRun = useCallback(
     (level: number, score: number, heroOverride?: HeroKind) => {
+      stopJungleAmbience();
       isWorld3JungleActiveRef.current = false;
       setIsWorld3JungleActive(false);
       jungleLevel1Ref.current = null;
+      stopJungleAmbience();
       bossVineRef.current = createInitialVineTransitionState();
       bossVineExploringRef.current = false;
       setBossVineExploring(false);
@@ -4261,6 +4280,7 @@ export default function App() {
   //   - 'world2_level3' = Construction Site Climb (+ Boulder Hill & Waking Tower)
   const enterWorld2Stage = useCallback(
     (stage: World2StageId, options?: {skipTransit?: boolean}) => {
+      stopJungleAmbience();
       isWorld3JungleActiveRef.current = false;
       setIsWorld3JungleActive(false);
       jungleLevel1Ref.current = null;
@@ -5050,6 +5070,26 @@ export default function App() {
         jumpPressed, jumpHeld,
       }, dt, canvasWidth / canvasHeight * 640);
       jungleLevel1Ref.current = next;
+      updateJungleAmbience(next.playerX);
+      if (next.hearts < jungle.hearts) {
+        onJungleRespawn(next.playerX);
+      } else {
+        const beforeVine = jungle.playerVine.activeVineId;
+        const afterVine = next.playerVine.activeVineId;
+        if (afterVine && beforeVine !== afterVine) playVineGrab();
+        if (beforeVine && !afterVine) playVineRelease();
+        if (afterVine && beforeVine === afterVine && Math.abs(next.playerVine.climbDist - jungle.playerVine.climbDist) > 0.1) playVineClimb();
+        updateVineSwingWhoosh(Math.abs(next.vines.find(v => v.id === afterVine)?.angularVel ?? 0));
+        const platform = next.platforms.find(p => Math.abs(next.playerY + 44 - p.y) < 1 && next.playerX + 34 > p.x + 4 && next.playerX < p.x + p.w - 4);
+        const surface = platform?.kind === 'bridge' ? 'wood' : platform?.kind === 'branch' ? 'branch' : platform?.kind === 'mushroom' ? 'mushroom' : 'grass';
+        if (next.onGround && !jungle.onGround) playJungleLand(surface);
+        else if (next.onGround && Math.abs(next.playerX - jungle.playerX) > 0.1) playJungleFootstep(surface === 'mushroom' ? 'grass' : surface);
+        const x = next.playerX + 17;
+        if (jungle.playerY + 44 < 488 && next.playerY + 44 >= 488 && ((x >= 760 && x <= 920) || (x >= 2820 && x <= 3040))) playJungleWaterSplash();
+      }
+      if (next.gameOver || next.completed) {
+        stopJungleAmbience();
+      }
       const vineHud = next.playerVine.activeVineId ? 'holding' :
         next.playerVine.nearVineId ? 'near' :
         next.vineAirborne || (!next.onGround && jungleVineHudRef.current !== 'hidden') ? 'airborne' : 'hidden';
@@ -11016,6 +11056,7 @@ export default function App() {
         currentStatus === 'VICTORY' ||
         currentStatus === 'LEVEL_COMPLETE'
       ) {
+      stopJungleAmbience();
       isWorld3JungleActiveRef.current = false;
       setIsWorld3JungleActive(false);
       jungleLevel1Ref.current = null;
@@ -11452,6 +11493,7 @@ export default function App() {
   };
 
   const openLevelSelect = () => {
+      stopJungleAmbience();
       isWorld3JungleActiveRef.current = false;
       setIsWorld3JungleActive(false);
       jungleLevel1Ref.current = null;
@@ -11528,6 +11570,7 @@ export default function App() {
     customAudioManager.setOnTitleScreen(false);
     worldRef.current = createInitialWorld(1, 0, selectedHeroRef.current);
     const initialJungle = createInitialJungleLevel1State(selectedHeroRef.current, fromWorld2Boss);
+    startJungleAmbience();
     if (fromWorld2Boss) {
       initialJungle.platforms = [...initialJungle.platforms,
         {id: 'arrival_branch', x: 40, y: 380, w: 160, h: 24, kind: 'branch'}];
@@ -12914,6 +12957,7 @@ export default function App() {
                     setIsGameMenuOpen(false);
                     if (isWorld3JungleActive && jungleLevel1Ref.current) {
                       const j = jungleLevel1Ref.current;
+                      onJungleRespawn(j.activeRespawnX);
                       jungleLevel1Ref.current = {...j, playerX: j.activeRespawnX, playerY: j.activeRespawnY, vx: 0, vy: 0, onGround: false, coyoteSec: 0, jumpBufferSec: 0, playerVine: {...createInitialPlayerVineState(), grabCooldown: 0.2}, vineAirborne: false};
                       jungleVineHudRef.current = 'hidden';
                       setJungleVineHud('hidden');

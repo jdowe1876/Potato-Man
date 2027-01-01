@@ -37,6 +37,13 @@ export const JUNGLE_STARTING_HEARTS = 5;
 export const JUNGLE_WORLD_WIDTH = 4400;
 export const JUNGLE_GROUND_Y = 470;
 
+export const JUNGLE_WATER_SOURCES = [
+  {id: 'tanglewood_stream_1', kind: 'river' as const, x: 840, maxDistance: 540, baseGain: 0.74},
+  {id: 'tanglewood_stream_2', kind: 'river' as const, x: 2930, maxDistance: 600, baseGain: 0.78},
+  {id: 'tanglewood_waterfall_1', kind: 'waterfall' as const, x: 1760, maxDistance: 680, baseGain: 0.66},
+  {id: 'tanglewood_waterfall_2', kind: 'waterfall' as const, x: 3640, maxDistance: 720, baseGain: 0.7},
+] as const;
+
 export interface JungleRectPlatform {
   id: string;
   x: number;
