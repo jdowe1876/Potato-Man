@@ -1,4 +1,4 @@
-// World 3, Level 1 — Tanglewood Jungle (Phase 1)
+// World 3, Level 1 — Tanglewood Jungle (Phase 2 Visual Development)
 // Modular stage state, physics, collision, checkpoints, and hand-drawn canvas renderer.
 // Preserves all existing World 1/2 audio, save/sync code, and progression systems.
 
@@ -309,6 +309,427 @@ export interface JungleRenderOptions {
   selectedHat?: HatId;
 }
 
+function pencilJitter(seed: number, timeSec: number, amp = 1.1): number {
+  return Math.sin(Math.floor(timeSec * 6) * 2.13 + seed * 4.71) * amp;
+}
+
+function drawHandDrawnStar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  outerR: number,
+  innerR: number,
+  timeSec: number,
+): void {
+  const pulse = 1 + Math.sin(timeSec * 4.2 + x * 0.02) * 0.08;
+  ctx.save();
+  ctx.translate(x, y + Math.sin(timeSec * 2.8 + x * 0.015) * 4);
+  ctx.scale(pulse, pulse);
+
+  const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, outerR * 1.9);
+  glow.addColorStop(0, 'rgba(255, 234, 128, 0.72)');
+  glow.addColorStop(1, 'rgba(255, 234, 128, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, 0, outerR * 1.9, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const ang = -Math.PI * 0.5 + (i * Math.PI) / 5;
+    const r = i % 2 === 0 ? outerR : innerR;
+    const px = Math.cos(ang) * r;
+    const py = Math.sin(ang) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#f7c948';
+  ctx.fill();
+  ctx.strokeStyle = '#2d2822';
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+
+  ctx.fillStyle = '#fff8d4';
+  ctx.beginPath();
+  ctx.arc(-outerR * 0.22, -outerR * 0.24, outerR * 0.16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function jungleNoise(n: number): number {
+  const v = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+  return v - Math.floor(v);
+}
+
+function drawJungleLeaf(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, angle: number, fill: string, ink = 'rgba(40, 79, 42, .65)'): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(size * .15, -size * .48, size * .79, -size * .46, size, 0);
+  ctx.bezierCurveTo(size * .68, size * .38, size * .2, size * .42, 0, 0);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(size * .5, -size * .06, size * .89, 0);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawJungleParallaxLayers(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  width: number,
+  height: number,
+  timeSec: number,
+): void {
+  // Warm sunlit canopy sky & lined-paper undertone
+  const sky = ctx.createLinearGradient(0, 0, 0, height);
+  sky.addColorStop(0, '#9bd2a6');
+  sky.addColorStop(0.45, '#d7edd2');
+  sky.addColorStop(0.85, '#f6f2d8');
+  sky.addColorStop(1, '#efe4c4');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, width, height);
+
+  // Faint sketchbook ruling lines
+  ctx.strokeStyle = 'rgba(72, 118, 92, 0.11)';
+  ctx.lineWidth = 1;
+  for (let y = 64; y < height; y += 44) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.stroke();
+  }
+
+  // Far parallax layer: distant misty jungle hills & waterfall silhouettes
+  const farShift = -(cameraX * 0.14) % 720;
+  ctx.save();
+  for (let rep = -1; rep <= 2; rep++) {
+    const baseX = farShift + rep * 720;
+    ctx.fillStyle = 'rgba(84, 144, 108, 0.34)';
+    ctx.beginPath();
+    ctx.moveTo(baseX, height);
+    ctx.quadraticCurveTo(baseX + 160, 210, baseX + 360, 295);
+    ctx.quadraticCurveTo(baseX + 560, 185, baseX + 720, 310);
+    ctx.lineTo(baseX + 720, height);
+    ctx.closePath();
+    ctx.fill();
+
+    // Distant waterfall ribbon
+    const wfX = baseX + 490;
+    const wfGrad = ctx.createLinearGradient(0, 225, 0, JUNGLE_GROUND_Y + 40);
+    wfGrad.addColorStop(0, 'rgba(182, 236, 248, 0.72)');
+    wfGrad.addColorStop(1, 'rgba(122, 198, 222, 0.35)');
+    ctx.fillStyle = wfGrad;
+    ctx.fillRect(wfX, 225, 44, JUNGLE_GROUND_Y - 185);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+    ctx.lineWidth = 2.2;
+    for (let s = 0; s < 4; s++) {
+      const sy = 235 + ((timeSec * 150 + s * 48) % 210);
+      ctx.beginPath();
+      ctx.moveTo(wfX + 8 + s * 9, sy);
+      ctx.lineTo(wfX + 8 + s * 9, sy + 24);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  // Mid parallax layer: oversized tropical trunks, twisted roots & layered foliage
+  const midShift = -(cameraX * 0.32) % 520;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (let rep = -1; rep <= 3; rep++) {
+    const tx = midShift + rep * 520 + 140;
+    const bark = ctx.createLinearGradient(tx - 38, 0, tx + 38, 0);
+    bark.addColorStop(0, '#514631');
+    bark.addColorStop(.36, '#8b7050');
+    bark.addColorStop(.68, '#9a7b56');
+    bark.addColorStop(1, '#63503b');
+    ctx.fillStyle = bark;
+    ctx.strokeStyle = 'rgba(45, 40, 34, 0.52)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(tx - 32, height);
+    ctx.quadraticCurveTo(tx - 20, 260, tx - 16, 40);
+    ctx.lineTo(tx + 22, 40);
+    ctx.quadraticCurveTo(tx + 26, 260, tx + 38, height);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Sketchy bark marks and forked branches.
+    ctx.strokeStyle = 'rgba(71, 50, 30, .48)';
+    ctx.lineWidth = 1.8;
+    for (let k = 0; k < 12; k++) {
+      const by = 80 + k * 31;
+      const bx = tx - 12 + jungleNoise(k + rep * 31) * 31;
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.quadraticCurveTo(bx - 5, by + 13, bx + 1, by + 25);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#6d553b';
+    ctx.lineWidth = 13;
+    ctx.beginPath();
+    ctx.moveTo(tx, 150);
+    ctx.quadraticCurveTo(tx - 45, 93, tx - 106, 73);
+    ctx.moveTo(tx + 8, 144);
+    ctx.quadraticCurveTo(tx + 50, 90, tx + 115, 68);
+    ctx.stroke();
+
+    // Twisting root buttresses
+    ctx.beginPath();
+    ctx.moveTo(tx - 24, JUNGLE_GROUND_Y - 10);
+    ctx.quadraticCurveTo(tx - 64, JUNGLE_GROUND_Y + 24, tx - 86, JUNGLE_GROUND_Y + 72);
+    ctx.moveTo(tx + 28, JUNGLE_GROUND_Y - 8);
+    ctx.quadraticCurveTo(tx + 68, JUNGLE_GROUND_Y + 26, tx + 92, JUNGLE_GROUND_Y + 76);
+    ctx.stroke();
+
+    // Soft colored-pencil canopy clusters
+    for (const [ox, oy, r, col] of [
+      [-65, 68, 72, 'rgba(72, 148, 86, 0.56)'],
+      [0, 44, 88, 'rgba(92, 168, 96, 0.56)'],
+      [68, 72, 74, 'rgba(64, 134, 82, 0.56)'],
+    ] as const) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      for (let j = 0; j < 17; j++) {
+        const a = (Math.PI * 2 * j) / 17;
+        const rr = r * (.85 + jungleNoise(j + rep * 21 + ox) * .2);
+        const lx = tx + ox + Math.cos(a) * rr;
+        const ly = oy + Math.sin(a) * rr * .70;
+        if (j === 0) ctx.moveTo(lx, ly);
+        else ctx.lineTo(lx, ly);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+    for (let j = 0; j < 24; j++) {
+      const a = jungleNoise(j + rep * 91) * Math.PI * 2;
+      const rr = 34 + jungleNoise(j * 3 + rep * 17) * 110;
+      const lx = tx + Math.cos(a) * rr;
+      const ly = 52 + Math.sin(a) * rr * .47;
+      drawJungleLeaf(ctx, lx, ly, 22 + jungleNoise(j * 13 + rep) * 17, a,
+        ['#5d9756', '#76a761', '#477a48'][j % 3], 'rgba(48, 94, 53, .32)');
+    }
+  }
+  ctx.restore();
+
+  // Warm sunlight beams filtering through canopy
+  ctx.save();
+  for (let i = 0; i < 5; i++) {
+    const beamX = ((i * 310 - cameraX * 0.16) % (width + 260)) - 120;
+    const g = ctx.createLinearGradient(beamX, 0, beamX + 160, height);
+    g.addColorStop(0, 'rgba(255, 248, 198, 0.34)');
+    g.addColorStop(0.7, 'rgba(255, 244, 176, 0.12)');
+    g.addColorStop(1, 'rgba(255, 244, 176, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(beamX, 0);
+    ctx.lineTo(beamX + 88, 0);
+    ctx.lineTo(beamX + 235, height);
+    ctx.lineTo(beamX + 95, height);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawBackgroundWildlife(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  width: number,
+  timeSec: number,
+): void {
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Decorative animated monkeys hanging/swaying in the upper background canopy
+  const monkeyAnchors = [620, 1680, 2940, 3960];
+  for (let i = 0; i < monkeyAnchors.length; i++) {
+    const mx = monkeyAnchors[i] - cameraX * 0.72;
+    if (mx < -90 || mx > width + 90) continue;
+    const sway = Math.sin(timeSec * 1.9 + i * 1.7) * 16;
+    const my = 122 + Math.abs(Math.cos(timeSec * 1.9 + i * 1.7)) * 10;
+
+    ctx.strokeStyle = '#4c7a42';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(mx, 0);
+    ctx.lineTo(mx + sway * 0.6, my - 24);
+    ctx.stroke();
+
+    // Curled tail
+    ctx.strokeStyle = '#6c4930';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(mx + sway, my + 8);
+    ctx.quadraticCurveTo(mx + sway + 28, my - 4, mx + sway + 22, my - 26);
+    ctx.stroke();
+
+    // Body, swinging arms and feet; purely decorative wildlife.
+    ctx.strokeStyle = '#6c4930';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(mx + sway * 0.6, my - 24);
+    ctx.quadraticCurveTo(mx + sway - 23, my - 19, mx + sway - 11, my + 9);
+    ctx.moveTo(mx + sway + 8, my + 9);
+    ctx.quadraticCurveTo(mx + sway + 24, my - 11, mx + sway + 15, my - 20);
+    ctx.stroke();
+    ctx.fillStyle = '#8b5e3c';
+    ctx.strokeStyle = '#2d2822';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(mx + sway, my + 20, 10, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#e7c59c';
+    ctx.beginPath();
+    ctx.ellipse(mx + sway, my + 21, 6, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#6c4930';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(mx + sway - 5, my + 30);
+    ctx.lineTo(mx + sway - 12, my + 39);
+    ctx.moveTo(mx + sway + 5, my + 30);
+    ctx.lineTo(mx + sway + 12, my + 39);
+    ctx.stroke();
+
+    // Body & head
+    ctx.fillStyle = '#8b5e3c';
+    ctx.strokeStyle = '#2d2822';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(mx + sway, my, 15, 18, sway * 0.015, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Ears & face
+    ctx.fillStyle = '#e7c59c';
+    ctx.beginPath();
+    ctx.arc(mx + sway - 14, my - 3, 5.5, 0, Math.PI * 2);
+    ctx.arc(mx + sway + 14, my - 3, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(mx + sway, my + 2, 10, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eyes & grin
+    ctx.fillStyle = '#2d2822';
+    ctx.beginPath();
+    ctx.arc(mx + sway - 3.5, my, 1.8, 0, Math.PI * 2);
+    ctx.moveTo(mx + sway + 5.3, my);
+    ctx.arc(mx + sway + 3.5, my, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#2d2822';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(mx + sway, my + 4, 4.2, 0.15, Math.PI - 0.15);
+    ctx.stroke();
+  }
+
+  // Tropical birds gliding across the canopy
+  for (let i = 0; i < 4; i++) {
+    const bx = (((i * 420 + timeSec * 68 - cameraX * 0.35) % (width + 180)) + (width + 180)) % (width + 180) - 90;
+    const by = 82 + (i % 2) * 42 + Math.sin(timeSec * 3.4 + i) * 10;
+    const flap = Math.sin(timeSec * 12 + i * 2) * 8;
+    ctx.strokeStyle = '#2d2822';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(bx - 13, by + flap);
+    ctx.quadraticCurveTo(bx - 5, by - 6, bx, by);
+    ctx.quadraticCurveTo(bx + 5, by - 6, bx + 13, by + flap);
+    ctx.stroke();
+  }
+
+  // Butterflies fluttering near mid-canopy
+  const colors = ['#f7b2c9', '#f7c948', '#8ad6e8', '#f29f38'];
+  for (let i = 0; i < 6; i++) {
+    const fx = (((i * 290 + 140 - cameraX * 0.55) % (width + 120)) + (width + 120)) % (width + 120) - 60;
+    const fy = 210 + (i % 3) * 62 + Math.sin(timeSec * 4.5 + i * 1.9) * 14;
+    const wing = 0.45 + Math.abs(Math.sin(timeSec * 14 + i)) * 0.65;
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.strokeStyle = '#2d2822';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(fx - 5 * wing, fy, 6 * wing, 4.2, -0.3, 0, Math.PI * 2);
+    ctx.ellipse(fx + 5 * wing, fy, 6 * wing, 4.2, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawHiddenTreehouseProp(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  timeSec: number,
+): void {
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Supporting bough
+  ctx.fillStyle = '#734d32';
+  ctx.strokeStyle = '#2d2822';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(x - 16, y + 72, 198, 22, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  // Cozy treehouse cabin
+  ctx.fillStyle = '#c8945c';
+  ctx.beginPath();
+  ctx.roundRect(x + 12, y + 18, 124, 58, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  // Leafy pitched roof
+  ctx.fillStyle = '#4c944c';
+  ctx.beginPath();
+  ctx.moveTo(x - 2, y + 24);
+  ctx.lineTo(x + 74, y - 24);
+  ctx.lineTo(x + 150, y + 24);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Warm glowing round window & tiny lantern
+  ctx.fillStyle = '#ffe588';
+  ctx.beginPath();
+  ctx.arc(x + 54, y + 48, 13, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  const sway = Math.sin(timeSec * 3.1) * 4;
+  ctx.strokeStyle = '#2d2822';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x + 122, y + 24);
+  ctx.lineTo(x + 122 + sway, y + 46);
+  ctx.stroke();
+  ctx.fillStyle = '#f7c948';
+  ctx.beginPath();
+  ctx.arc(x + 122 + sway, y + 51, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function renderJungleLevel1(
   ctx: CanvasRenderingContext2D,
   state: JungleLevel1State,
@@ -319,86 +740,218 @@ export function renderJungleLevel1(
 ): void {
   ctx.save();
 
-  // Warm canopy sky & sunbeam backdrop
-  const sky = ctx.createLinearGradient(0, 0, 0, height);
-  sky.addColorStop(0, '#cfe8c2');
-  sky.addColorStop(0.55, '#eef5d8');
-  sky.addColorStop(1, '#fff6dc');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, width, height);
-
-  // Parallax jungle silhouettes
-  const parallax = state.cameraX * 0.25;
-  ctx.fillStyle = 'rgba(79, 134, 86, 0.24)';
-  for (let i = -1; i < 8; i++) {
-    const x = i * 240 - (parallax % 240);
-    ctx.beginPath();
-    ctx.arc(x + 90, 150, 110, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Filtered sunlight shafts
-  ctx.fillStyle = 'rgba(255, 245, 190, 0.22)';
-  for (let i = 0; i < 5; i++) {
-    const sx = ((i * 290 - state.cameraX * 0.15) % (width + 200)) - 100;
-    ctx.beginPath();
-    ctx.moveTo(sx, 0);
-    ctx.lineTo(sx + 85, 0);
-    ctx.lineTo(sx + 185, height);
-    ctx.lineTo(sx + 65, height);
-    ctx.closePath();
-    ctx.fill();
-  }
+  drawJungleParallaxLayers(ctx, state.cameraX, width, height, timeSec);
+  drawBackgroundWildlife(ctx, state.cameraX, width, timeSec);
 
   ctx.translate(-state.cameraX, 0);
 
-  // Small streams in ground gaps
-  ctx.fillStyle = 'rgba(92, 186, 212, 0.65)';
-  ctx.fillRect(760, JUNGLE_GROUND_Y + 26, 160, 134);
-  ctx.fillRect(2820, JUNGLE_GROUND_Y + 26, 220, 134);
+  // Flowing waterfall & streams in ground gaps
+  for (const [gx, gw] of [
+    [760, 160],
+    [2820, 220],
+  ] as const) {
+    const streamGrad = ctx.createLinearGradient(0, JUNGLE_GROUND_Y + 18, 0, height);
+    streamGrad.addColorStop(0, '#6bc5dc');
+    streamGrad.addColorStop(1, '#3b8da8');
+    ctx.fillStyle = streamGrad;
+    ctx.fillRect(gx, JUNGLE_GROUND_Y + 18, gw, height - JUNGLE_GROUND_Y);
 
-  // Background vines with subtle hand-drawn leaf clusters
-  ctx.strokeStyle = '#3b6e3c';
-  ctx.lineWidth = 4;
-  for (let x = 220; x < JUNGLE_WORLD_WIDTH; x += 310) {
-    const sway = Math.sin(timeSec * 1.6 + x * 0.01) * 12;
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.quadraticCurveTo(x + sway, 110, x + sway * 1.4, 220);
-    ctx.stroke();
-
-    ctx.fillStyle = '#5a9952';
-    ctx.beginPath();
-    ctx.ellipse(x + sway * 0.7, 92, 12, 6, 0.35, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 252, 232, 0.78)';
+    ctx.lineWidth = 2.4;
+    for (let i = 0; i < 4; i++) {
+      const rx = gx + 20 + ((timeSec * 52 + i * 44) % Math.max(40, gw - 36));
+      const ry = JUNGLE_GROUND_Y + 34 + (i % 2) * 24;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.quadraticCurveTo(rx + 12, ry - 4, rx + 24, ry);
+      ctx.stroke();
+    }
   }
 
-  // Platforms
-  for (const p of state.platforms) {
-    if (p.kind === 'ground') {
-      ctx.fillStyle = '#6f4e37';
-      ctx.fillRect(p.x, p.y, p.w, p.h);
-      ctx.fillStyle = '#4e944f';
-      ctx.fillRect(p.x, p.y, p.w, 18);
-    } else if (p.kind === 'bridge') {
-      ctx.fillStyle = '#a47148';
-      ctx.fillRect(p.x, p.y, p.w, p.h);
-    } else if (p.kind === 'branch') {
-      ctx.fillStyle = '#7c5338';
+  // Hollow log & reserved Phase 2+ zone visual signifiers (non-lethal)
+  for (const rz of state.reservedZones) {
+    if (rz.kind === 'hidden_treehouse') {
+      drawHiddenTreehouseProp(ctx, rz.x, rz.y, timeSec);
+
+    }
+  }
+
+  // Foreground hanging vines with leaves
+  ctx.lineCap = 'round';
+  for (let x = 180; x < JUNGLE_WORLD_WIDTH; x += 290) {
+    if (x < state.cameraX - 50 || x > state.cameraX + width + 50) continue;
+    const sway = Math.sin(timeSec * 1.7 + x * 0.012) * 14;
+    const len = 145 + (x % 95);
+    ctx.strokeStyle = '#366838';
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.quadraticCurveTo(x + sway * 0.6, len * 0.5, x + sway, len);
+    ctx.stroke();
+
+    for (let ly = 44; ly < len - 12; ly += 36) {
+      const lx = x + sway * (ly / len);
+      ctx.fillStyle = ly % 72 === 0 ? '#68b056' : '#4d964b';
+      ctx.strokeStyle = '#2d2822';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.roundRect(p.x, p.y, p.w, p.h, 10);
+      ctx.ellipse(lx + 8, ly, 9, 4.5, 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // Organic hand-drawn platforms
+  for (const p of state.platforms) {
+    if (p.x + p.w < state.cameraX - 100 || p.x > state.cameraX + width + 100) continue;
+    const j = pencilJitter(p.x * 0.01, 0, 0.8);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (p.kind === 'ground') {
+      // Rounded earthy jungle bank with mossy grass cap & root/pebble texture
+      const earth = ctx.createLinearGradient(0, p.y, 0, p.y + p.h);
+      earth.addColorStop(0, '#92704b');
+      earth.addColorStop(.38, '#79583d');
+      earth.addColorStop(1, '#4e392c');
+      ctx.fillStyle = earth;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y + p.h);
+      ctx.lineTo(p.x, p.y + 10);
+      for (let gx = p.x + 48; gx < p.x + p.w; gx += 72) {
+        ctx.quadraticCurveTo(gx - 20, p.y + j, gx, p.y + 6);
+      }
+      ctx.lineTo(p.x + p.w, p.y + 10);
+      ctx.lineTo(p.x + p.w, p.y + p.h);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#4e964b';
+      ctx.beginPath();
+      ctx.roundRect(p.x - 2, p.y - 2, p.w + 4, 22, [10, 10, 6, 6]);
+      ctx.fill();
+      ctx.strokeStyle = '#2d2822';
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+
+      // Pencil-textured soil, small stones, and roots.
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(p.x, p.y + 24, p.w, p.h - 24);
+      ctx.clip();
+      const first = Math.max(p.x + 12, Math.floor((state.cameraX - 32 - p.x) / 24) * 24 + p.x + 12);
+      for (let ex = first; ex < Math.min(p.x + p.w, state.cameraX + width + 32); ex += 24) {
+        const ey = p.y + 31 + jungleNoise(ex * 3) * (p.h - 44);
+        ctx.strokeStyle = 'rgba(52, 36, 24, .38)';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(ex, ey + 7);
+        ctx.lineTo(ex + 9, ey - 2);
+        ctx.moveTo(ex + 4, ey + 12);
+        ctx.lineTo(ex + 16, ey + 4);
+        ctx.stroke();
+        if (Math.floor(ex / 24) % 3 === 0) {
+          ctx.fillStyle = 'rgba(214, 180, 127, .30)';
+          ctx.beginPath();
+          ctx.ellipse(ex + 9, ey + 20, 6, 3.5, -.35, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+
+      // Ferns & tiny flowers along the grass top
+      for (let fx = p.x + 36; fx < p.x + p.w - 36; fx += 145) {
+        ctx.strokeStyle = '#3b7a3d';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(fx, p.y + 2);
+        ctx.quadraticCurveTo(fx - 12, p.y - 16, fx - 20, p.y - 12);
+        ctx.moveTo(fx, p.y + 2);
+        ctx.quadraticCurveTo(fx + 12, p.y - 18, fx + 22, p.y - 12);
+        ctx.stroke();
+        for (let l = 0; l < 3; l++) {
+          drawJungleLeaf(ctx, fx, p.y - 2, 14 + l * 4, -1.3 - l * .42, ['#65a351', '#457f41', '#83ad59'][l]);
+          drawJungleLeaf(ctx, fx, p.y - 2, 14 + l * 4, -.2 - l * .38, ['#65a351', '#457f41', '#83ad59'][l]);
+        }
+        if (fx % 290 < 145) {
+          ctx.fillStyle = '#f7c948';
+          ctx.beginPath();
+          ctx.arc(fx + 28, p.y - 4, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else if (p.kind === 'bridge') {
+      // Rope suspension lines + individual curved wooden planks
+      ctx.strokeStyle = '#8b6338';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - 16);
+      ctx.quadraticCurveTo(p.x + p.w * 0.5, p.y + 18, p.x + p.w, p.y - 16);
+      ctx.stroke();
+
+      for (let px = p.x; px < p.x + p.w - 8; px += 24) {
+        ctx.fillStyle = '#b47d4b';
+        ctx.strokeStyle = '#2d2822';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.roundRect(px, p.y, 20, p.h, 5);
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else if (p.kind === 'branch') {
+      // Curved mossy bough with bark ridges
+      ctx.fillStyle = '#785035';
+      ctx.strokeStyle = '#2d2822';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.roundRect(p.x, p.y, p.w, p.h, 12);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#68ab54';
+      ctx.beginPath();
+      ctx.roundRect(p.x + 6, p.y - 3, p.w - 12, 10, 6);
       ctx.fill();
     } else {
-      ctx.fillStyle = '#8b5e3c';
-      ctx.fillRect(p.x + p.w * 0.4, p.y + 10, p.w * 0.2, p.h);
+      // Oversized colorful mushroom cap with cream spots & stem
+      ctx.fillStyle = '#d9c5a3';
+      ctx.strokeStyle = '#2d2822';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(p.x + p.w * 0.36, p.y + 10, p.w * 0.28, p.h + 16, 8);
+      ctx.fill();
+      ctx.stroke();
+
       ctx.fillStyle = p.color ?? '#e55956';
       ctx.beginPath();
-      ctx.ellipse(p.x + p.w * 0.5, p.y + 12, p.w * 0.5, 16, 0, Math.PI, 0);
+      ctx.ellipse(p.x + p.w * 0.5, p.y + 14, p.w * 0.54, 19, 0, Math.PI, 0);
+      ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#fff9ea';
+      for (const ox of [-0.24, 0, 0.24]) {
+        ctx.beginPath();
+        ctx.arc(p.x + p.w * (0.5 + ox), p.y + 5, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
-    ctx.strokeStyle = '#2d2822';
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(p.x, p.y, p.w, p.h);
+    ctx.restore();
+  }
+
+  // Decorative sand patch only; collision is still solid ground.
+  for (const rz of state.reservedZones) {
+    if (rz.kind !== 'quicksand_pit') continue;
+    ctx.save();
+    ctx.fillStyle = '#c6a16c';
+    ctx.strokeStyle = '#9b774b';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(rz.x + rz.w / 2, rz.y + 4, rz.w / 2, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Checkpoints
@@ -407,14 +960,14 @@ export function renderJungleLevel1(
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(cp.x, cp.y);
-    ctx.lineTo(cp.x, cp.y - 58);
+    ctx.lineTo(cp.x, cp.y - 62);
     ctx.stroke();
 
     ctx.fillStyle = cp.activated ? '#f7c948' : '#b7c9b0';
     ctx.beginPath();
-    ctx.moveTo(cp.x, cp.y - 58);
-    ctx.lineTo(cp.x + 30, cp.y - 46);
-    ctx.lineTo(cp.x, cp.y - 34);
+    ctx.moveTo(cp.x, cp.y - 62);
+    ctx.lineTo(cp.x + 34, cp.y - 49);
+    ctx.lineTo(cp.x, cp.y - 36);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -423,32 +976,25 @@ export function renderJungleLevel1(
   // Stars
   for (const s of state.stars) {
     if (s.collected) continue;
-    ctx.fillStyle = '#f7c948';
-    ctx.strokeStyle = '#2d2822';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let i = 0; i < 10; i++) {
-      const angle = -Math.PI / 2 + i * Math.PI / 5;
-      const radius = i % 2 === 0 ? 14 : 6.5;
-      const x = s.x + Math.cos(angle) * radius;
-      const y = s.y + Math.sin(angle) * radius;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    drawHandDrawnStar(ctx, s.x, s.y, 16, 7.5, timeSec);
   }
 
   // Victory flag
   ctx.strokeStyle = '#2d2822';
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 4.5;
   ctx.beginPath();
   ctx.moveTo(state.flagX, state.flagY);
-  ctx.lineTo(state.flagX, state.flagY - 115);
+  ctx.lineTo(state.flagX, state.flagY - 122);
   ctx.stroke();
+  const wave = Math.sin(timeSec * 6) * 5;
   ctx.fillStyle = '#48a868';
-  ctx.fillRect(state.flagX, state.flagY - 115, 48, 30);
-  ctx.strokeRect(state.flagX, state.flagY - 115, 48, 30);
+  ctx.beginPath();
+  ctx.moveTo(state.flagX + 2, state.flagY - 122);
+  ctx.quadraticCurveTo(state.flagX + 34, state.flagY - 128 + wave, state.flagX + 60, state.flagY - 108 + wave);
+  ctx.lineTo(state.flagX + 2, state.flagY - 84);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
 
   // Hero (Potato or Carrot): animated SpriteRenderer + hat when available, fallback silhouette otherwise
   const isCarrot = state.hero === 'carrot';
