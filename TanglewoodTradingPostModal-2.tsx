@@ -192,7 +192,7 @@ export const TanglewoodTradingPostModal: React.FC<TanglewoodTradingPostModalProp
       aria-label={shop.name}
     >
       {/* Coordinated full-bleed stage: scales background, sign title, Coco, and counter together */}
-      <div className="relative flex min-h-full w-full flex-col justify-between">
+      <div className="relative flex min-h-full w-full flex-col justify-between overflow-hidden">
         {!bgLoadFailed && (
           <img
             src={SHOP_INTERIOR_BG_URL}
@@ -202,6 +202,51 @@ export const TanglewoodTradingPostModal: React.FC<TanglewoodTradingPostModalProp
             className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center"
           />
         )}
+
+        {/* Shared proportional overlay tied directly to the fullscreen background artwork */}
+        <div className="pointer-events-none absolute inset-0 z-10">
+          {/* Title centered directly on the upper wooden sign */}
+          <div className="absolute left-1/2 top-[7%] flex w-[min(90%,48rem)] -translate-x-1/2 -translate-y-1/2 justify-center px-2">
+            <h2
+              className="text-center text-[clamp(1.2rem,2.9vw,2.4rem)] font-bold leading-none tracking-wide text-[#2b1b0e]"
+              style={{
+                fontFamily: THEME.fontDisplay,
+                textShadow:
+                  '0 1px 0 rgba(255, 245, 214, 0.72), 0 2px 6px rgba(43, 27, 14, 0.25)',
+              }}
+            >
+              {shop.name}
+            </h2>
+          </div>
+
+          {/* Coco raised slightly and enlarged so his hands rest naturally on the wooden countertop */}
+          <img
+            src={COCO_SHOPKEEPER_ART_URL}
+            alt={`${shop.shopkeeperName} — friendly spider monkey shopkeeper`}
+            className="pointer-events-none absolute bottom-[29%] left-1/2 h-[40%] w-auto max-w-none -translate-x-1/2 object-contain object-bottom drop-shadow-[0_6px_8px_rgba(24,20,15,0.42)]"
+          />
+
+          {/* Parchment speech bubble positioned beside Coco's head */}
+          <div className="pointer-events-auto absolute left-[58%] top-[34%] w-[min(22rem,34vw)] min-w-[10.5rem] -translate-y-1/2 rounded-2xl border-[2.5px] border-[#2d2822] bg-[#fbf0d7]/95 px-3.5 py-2 shadow-[3px_4px_0_#2d2822]">
+            <div
+              className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#6e4724]"
+              style={{fontFamily: THEME.fontDisplay}}
+            >
+              {shop.shopkeeperName}
+            </div>
+            <p
+              className={`mt-0.5 text-xs sm:text-sm font-semibold leading-snug ${
+                statusTone === 'ok'
+                  ? 'text-[#25632d]'
+                  : statusTone === 'warn'
+                    ? 'text-[#9e352d]'
+                    : 'text-[#2d2822]'
+              }`}
+            >
+              {statusMsg}
+            </p>
+          </div>
+        </div>
 
         {/* Top HUD: Hearts, Wallet, and Wooden Exit Button */}
         <div className="relative z-20 flex w-full items-center justify-end gap-2 px-3 pt-2.5 sm:px-5 sm:pt-3">
@@ -227,107 +272,62 @@ export const TanglewoodTradingPostModal: React.FC<TanglewoodTradingPostModalProp
           </button>
         </div>
 
-        {/* Signboard Title + Coco Spider Monkey Counter Stage + Lower Merchandise Shelf */}
-        <div className="relative z-10 flex w-full flex-1 flex-col justify-between px-2 pb-2 pt-1 sm:px-4 sm:pb-3">
-          {/* Lettering directly on the illustrated wooden sign (no rectangular box) */}
-          <div className="pointer-events-none mx-auto mt-[3.5%] sm:mt-[2.2%] flex w-full justify-center">
-            <h2
-              className="text-center text-[clamp(1.15rem,2.8vw,2.35rem)] font-bold tracking-wide text-[#2b1b0e]"
-              style={{
-                fontFamily: THEME.fontDisplay,
-                textShadow:
-                  '0 1px 0 rgba(255, 245, 214, 0.72), 0 2px 6px rgba(43, 27, 14, 0.25)',
-              }}
-            >
-              {shop.name}
-            </h2>
-          </div>
+        {/* Front-of-counter full-width merchandise shelf (all 6 items preserved) */}
+        <div className="relative z-20 mt-auto w-full px-2 pb-2 sm:px-4 sm:pb-3">
+          <div className="w-full rounded-t-2xl border-t-[3px] border-x-[3px] border-[#2d2822] bg-[#b57c40]/85 px-2 py-2 sm:px-3 sm:py-2.5 backdrop-blur-[1px]">
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6 sm:gap-2">
+              {shop.items.map((item) => {
+                const owned = isShopItemOwned(item);
+                const isComingSoon = item.kind === 'coming_soon';
+                const isHealthFull =
+                  (item.kind === 'heal_one' || item.kind === 'heal_full') &&
+                  hearts >= maxHearts;
+                const cantAfford = balance < item.price;
+                const disabled = isComingSoon || owned || isHealthFull || cantAfford;
 
-          {/* Coco behind the illustrated wooden counter with parchment speech bubble beside his head */}
-          <div className="relative mt-auto flex flex-col items-center justify-end">
-            <div className="relative flex w-full items-end justify-center gap-2 sm:gap-4">
-              <img
-                src={COCO_SHOPKEEPER_ART_URL}
-                alt={`${shop.shopkeeperName} — friendly spider monkey shopkeeper`}
-                className="pointer-events-none h-[clamp(8.5rem,26vh,16.5rem)] w-auto shrink-0 object-contain object-bottom drop-shadow-[0_6px_8px_rgba(24,20,15,0.42)]"
-              />
-              <div className="relative mb-[clamp(3.2rem,11vh,7.5rem)] max-w-[min(22rem,48vw)] rounded-2xl border-[2.5px] border-[#2d2822] bg-[#fbf0d7]/95 px-3.5 py-2 shadow-[3px_4px_0_#2d2822]">
-                <div
-                  className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#6e4724]"
-                  style={{fontFamily: THEME.fontDisplay}}
-                >
-                  {shop.shopkeeperName}
-                </div>
-                <p
-                  className={`mt-0.5 text-xs sm:text-sm font-semibold leading-snug ${
-                    statusTone === 'ok'
-                      ? 'text-[#25632d]'
-                      : statusTone === 'warn'
-                        ? 'text-[#9e352d]'
-                        : 'text-[#2d2822]'
-                  }`}
-                >
-                  {statusMsg}
-                </p>
-              </div>
-            </div>
+                let btnLabel = `Buy (${item.price} ★)`;
+                if (isComingSoon) btnLabel = 'Coming Soon';
+                else if (owned) btnLabel = 'Owned';
+                else if (isHealthFull) btnLabel = 'Full Health';
+                else if (cantAfford) btnLabel = `Need ${item.price} ★`;
 
-            {/* Front-of-counter full-width merchandise shelf (all 6 items preserved) */}
-            <div className="relative z-10 -mt-1 w-full rounded-t-2xl border-t-[3px] border-x-[3px] border-[#2d2822] bg-[#b57c40]/85 px-2 py-2 sm:px-3 sm:py-2.5 backdrop-blur-[1px]">
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6 sm:gap-2">
-                {shop.items.map((item) => {
-                  const owned = isShopItemOwned(item);
-                  const isComingSoon = item.kind === 'coming_soon';
-                  const isHealthFull =
-                    (item.kind === 'heal_one' || item.kind === 'heal_full') &&
-                    hearts >= maxHearts;
-                  const cantAfford = balance < item.price;
-                  const disabled = isComingSoon || owned || isHealthFull || cantAfford;
-
-                  let btnLabel = `Buy (${item.price} ★)`;
-                  if (isComingSoon) btnLabel = 'Coming Soon';
-                  else if (owned) btnLabel = 'Owned';
-                  else if (isHealthFull) btnLabel = 'Full Health';
-                  else if (cantAfford) btnLabel = `Need ${item.price} ★`;
-
-                  return (
-                    <div
-                      key={item.id}
-                      className="flex flex-col justify-between gap-1.5 rounded-xl border-2 border-[#2d2822] bg-[#fbf0d7]/95 p-2 shadow-[2px_3px_0_#2d2822]"
-                    >
-                      <div className="flex items-start gap-1.5">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#2d2822]/35 bg-[#fffaf0]">
-                          <SketchMerchArtwork icon={item.icon} />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div
-                            className="text-xs font-bold text-[#2d2822] leading-tight"
-                            style={{fontFamily: THEME.fontDisplay}}
-                          >
-                            {item.name}
-                          </div>
-                          <p className="mt-0.5 text-[10px] leading-tight text-[#5a5248]">
-                            {item.description}
-                          </p>
-                        </div>
+                return (
+                  <div
+                    key={item.id}
+                    className="flex flex-col justify-between gap-1.5 rounded-xl border-2 border-[#2d2822] bg-[#fbf0d7]/95 p-2 shadow-[2px_3px_0_#2d2822]"
+                  >
+                    <div className="flex items-start gap-1.5">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#2d2822]/35 bg-[#fffaf0]">
+                        <SketchMerchArtwork icon={item.icon} />
                       </div>
-                      <button
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => handleBuy(item)}
-                        className={`min-h-[34px] w-full rounded-lg border-2 border-[#2d2822] px-2 py-1 text-[11px] font-bold transition-colors ${
-                          disabled
-                            ? 'cursor-not-allowed bg-[#dfd8ca] text-[#6b6257]'
-                            : 'bg-[#b97e42] text-[#fff9ec] shadow-[1px_2px_0_#2d2822] hover:bg-[#a66e36] active:translate-y-0.5'
-                        }`}
-                        style={{fontFamily: THEME.fontDisplay}}
-                      >
-                        {btnLabel}
-                      </button>
+                      <div className="min-w-0 flex-1">
+                        <div
+                          className="text-xs font-bold text-[#2d2822] leading-tight"
+                          style={{fontFamily: THEME.fontDisplay}}
+                        >
+                          {item.name}
+                        </div>
+                        <p className="mt-0.5 text-[10px] leading-tight text-[#5a5248]">
+                          {item.description}
+                        </p>
+                      </div>
                     </div>
-                  );
-                })}
-              </div>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => handleBuy(item)}
+                      className={`min-h-[34px] w-full rounded-lg border-2 border-[#2d2822] px-2 py-1 text-[11px] font-bold transition-colors ${
+                        disabled
+                          ? 'cursor-not-allowed bg-[#dfd8ca] text-[#6b6257]'
+                          : 'bg-[#b97e42] text-[#fff9ec] shadow-[1px_2px_0_#2d2822] hover:bg-[#a66e36] active:translate-y-0.5'
+                      }`}
+                      style={{fontFamily: THEME.fontDisplay}}
+                    >
+                      {btnLabel}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
