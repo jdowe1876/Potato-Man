@@ -43,6 +43,11 @@ import {
   PotatoSketchSaveV1,
 } from './saveManager';
 import {
+  createInitialJungleLevel1State, JUNGLE_STARTING_HEARTS,
+  renderJungleLevel1, stepJungleLevel1, WORLD3_RESERVED_STAGES,
+  WORLD3_STAGE_IDS, type JungleLevel1State,
+} from './jungleLevel1';
+import {
   ASSETS_MANIFEST,
   BAKERY_DOOR_SPRITE_CONFIG,
   BRAWLER_PILLAR_SPRITE_CONFIG,
@@ -2101,6 +2106,10 @@ export default function App() {
     [levelStars, unlockedRegularLevel],
   );
 
+  const [isWorld3JungleActive, setIsWorld3JungleActive] = useState(false);
+  const isWorld3JungleActiveRef = useRef(false);
+  const jungleLevel1Ref = useRef<JungleLevel1State | null>(null);
+
   const [world2Stage, setWorld2Stage] = useState<World2Stage>(null);
   const world2StageRef = useRef<World2Stage>(null);
   world2StageRef.current = world2Stage;
@@ -2409,6 +2418,11 @@ export default function App() {
   // Keep custom Level 1–4 music synced (Level 4 starts only after first arm raise!)
   // and route Built-In backup tracks cleanly according to Music Source mode.
   useEffect(() => {
+    if (isWorld3JungleActive) {
+      customAudioManager.setLevelMusicPlaybackState({activeSlot: null, shouldPlay: false, fadeOutOnLeave: false});
+      customAudioManager.setBuiltInMusicPlaybackState({activeTrack: null, shouldPlay: false, fadeOutOnLeave: false});
+      return;
+    }
     const mode = customAudioSnap.musicMode;
     const def = getLevelDef(gameState.level);
     const isInStarTown = inStarTown && gameState.status !== 'START';
@@ -2607,6 +2621,7 @@ export default function App() {
     gameState.status,
     gameState.level,
     inStarTown,
+    isWorld3JungleActive,
     world2Stage,
     hudB2Phase,
     rooftopMusicFading,
@@ -3227,6 +3242,9 @@ export default function App() {
   // Starts any run cleanly (level 1 = Practice, 2..5 = Regular Levels 1..4)
   const startRun = useCallback(
     (level: number, score: number, heroOverride?: HeroKind) => {
+      isWorld3JungleActiveRef.current = false;
+      setIsWorld3JungleActive(false);
+      jungleLevel1Ref.current = null;
       // Wake BOTH gameAudio & customAudioManager Web Audio contexts synchronously inside Start/Level/Retry gesture
       gameAudio.resume();
       customAudioManager.unlock({skipAutoMusic: true});
@@ -4224,6 +4242,9 @@ export default function App() {
   //   - 'world2_level3' = Construction Site Climb (+ Boulder Hill & Waking Tower)
   const enterWorld2Stage = useCallback(
     (stage: World2StageId, options?: {skipTransit?: boolean}) => {
+      isWorld3JungleActiveRef.current = false;
+      setIsWorld3JungleActive(false);
+      jungleLevel1Ref.current = null;
       gameAudio.resume();
       customAudioManager.unlock({skipAutoMusic: true});
       stopAllNaturalSfx();
@@ -4976,6 +4997,52 @@ export default function App() {
 
   // --- MAIN FIXED-STEP UPDATE ---
   const update = (dt: number) => {
+    const jungle = jungleLevel1Ref.current;
+    if (isWorld3JungleActiveRef.current && jungle) {
+      if (gameStateRef.current.status !== 'PLAYING' || isGameMenuOpenRef.current || isHowToPlayOpenRef.current) return;
+      const input = inputRef.current;
+      const t = touchRef.current;
+      const jumpHeld = Boolean(input.actions.up || spaceKeyDownRef.current || jumpKeysHeldRef.current.size > 0 || t.held.jump);
+      const touchTap = (t.taps.jump ?? 0) > lastTouchJumpTapRef.current;
+      lastTouchJumpTapRef.current = t.taps.jump ?? 0;
+      const jumpPressed = (jumpHeld && !wasJumpDownRef.current) || touchTap;
+      wasJumpDownRef.current = jumpHeld;
+      const next = stepJungleLevel1(jungle, {
+        left: Boolean(input.actions.left || t.held.left),
+        right: Boolean(input.actions.right || t.held.right),
+        jumpPressed, jumpHeld,
+      }, dt, canvasWidth / canvasHeight * 640);
+      jungleLevel1Ref.current = next;
+      let newStars = 0;
+      next.stars.forEach((star, i) => {
+        if (star.collected && !jungle.stars[i].collected) {
+          awardOrdinaryStar('w3:' + star.id);
+          gameAudio.playStarTing(i);
+          newStars++;
+        }
+      });
+      if (newStars) setHudStars(next.stars.map(star => star.collected));
+      if (next.hearts < jungle.hearts) {
+        markHeartLostThisRun();
+        setHudHearts(next.hearts);
+      }
+      if (next.checkpoints.some((cp, i) => cp.activated && !jungle.checkpoints[i].activated)) {
+        setHudHasCheckpoint(true);
+        gameAudio.playConfirmSelect();
+      }
+      if (next.completed) {
+        recordLevelClear(WORLD3_STAGE_IDS.level1, next.starsEarned, next.elapsedSec);
+        setRunBreakdown(awardLevelComplete(WORLD3_STAGE_IDS.level1));
+        gameAudio.playVictoryFanfare();
+      }
+      if (newStars || next.hearts !== jungle.hearts || next.completed || next.gameOver) {
+        const status: GameState['status'] = next.gameOver ? 'GAME_OVER' : next.completed ? 'VICTORY' : 'PLAYING';
+        const updated: GameState = {...gameStateRef.current, status, lives: next.hearts, score: gameStateRef.current.score + newStars};
+        gameStateRef.current = updated;
+        setGameState(updated);
+      }
+      return;
+    }
     const w = worldRef.current;
     w.time += dt;
     const heroRenderer =
@@ -8942,6 +9009,18 @@ export default function App() {
   const draw = (ctx: CanvasRenderingContext2D) => {
     prepareCanvas(ctx, canvasWidth, canvasHeight);
     ctx.imageSmoothingEnabled = true;
+    const jungle = jungleLevel1Ref.current;
+    if (isWorld3JungleActiveRef.current && jungle) {
+      const scale = canvasHeight / 640;
+      ctx.save();
+      ctx.scale(scale, scale);
+      renderJungleLevel1(ctx, jungle, canvasWidth / scale, 640, jungle.elapsedSec, {
+        heroRenderer: jungle.hero === 'carrot' ? renderers.carrot : renderers.potato,
+        assets, selectedHat: selectedHatRef.current,
+      });
+      ctx.restore();
+      return;
+    }
 
     const w = worldRef.current;
     const isBoss = Boolean(w.levelDef.isBossLevel);
@@ -10832,6 +10911,9 @@ export default function App() {
         currentStatus === 'VICTORY' ||
         currentStatus === 'LEVEL_COMPLETE'
       ) {
+      isWorld3JungleActiveRef.current = false;
+      setIsWorld3JungleActive(false);
+      jungleLevel1Ref.current = null;
         clearHeroStompVoice(true);
         defeatVoicePlayedForAttemptRef.current = false;
         clearBossAudioTimersAndVoices(true);
@@ -10921,11 +11003,11 @@ export default function App() {
   const isWorld2Entrance = isWorld2Level1 && !inSewerSecret && !inRooftopScramble;
   const isWorld2Sewer = isWorld2Level1 && inSewerSecret;
   const isWorld2Active = world2Stage !== null;
-  const isPractice = !isWorld2Active && activeDef.mode === 'practice';
-  const isBoss = !isWorld2Active && Boolean(activeDef.isBossLevel);
-  const isWavingMeadow = !isWorld2Active && activeDef.regularIndex === 1;
-  const isWobblyOrchard = !isWorld2Active && activeDef.regularIndex === 2;
-  const isCrumbTrailBakery = !isWorld2Active && activeDef.regularIndex === 3;
+  const isPractice = !isWorld3JungleActive && !isWorld2Active && activeDef.mode === 'practice';
+  const isBoss = !isWorld3JungleActive && !isWorld2Active && Boolean(activeDef.isBossLevel);
+  const isWavingMeadow = !isWorld3JungleActive && !isWorld2Active && activeDef.regularIndex === 1;
+  const isWobblyOrchard = !isWorld3JungleActive && !isWorld2Active && activeDef.regularIndex === 2;
+  const isCrumbTrailBakery = !isWorld3JungleActive && !isWorld2Active && activeDef.regularIndex === 3;
   const hasCustomTitleSong = Boolean(customAudioSnap.slots.titleSong);
   const hasCustomLevel1Music = Boolean(customAudioSnap.slots.level1Music);
   const hasCustomLevel2Music = Boolean(customAudioSnap.slots.level2Music);
@@ -11012,6 +11094,7 @@ export default function App() {
     : BGM_SKETCHBOOK_URL;
   const baseMusicVolume = getConfig('defaultMusicVolume') as number;
   const isMusicPlaying =
+    !isWorld3JungleActive &&
     gameState.status !== 'GAME_OVER' &&
     !isGameMenuOpen &&
     !isHowToPlayOpen &&
@@ -11161,7 +11244,7 @@ export default function App() {
     commitPlaying(false);
     commitGain(0);
   }, [desiredBgmUrl, isMusicPlaying, musicMuted, isBoss, bossDefeatedSilenced]);
-  const maxHearts = Math.max(
+  const maxHearts = isWorld3JungleActive ? JUNGLE_STARTING_HEARTS : Math.max(
     1,
     Math.round(getConfig('startingLives') as number),
   );
@@ -11259,6 +11342,9 @@ export default function App() {
   };
 
   const openLevelSelect = () => {
+      isWorld3JungleActiveRef.current = false;
+      setIsWorld3JungleActive(false);
+      jungleLevel1Ref.current = null;
     clearHeroStompVoice(true);
     defeatVoicePlayedForAttemptRef.current = false;
     clearBossAudioTimersAndVoices(true);
@@ -11313,6 +11399,36 @@ export default function App() {
     }
     setStartView('levels');
     setGameState((prev) => ({...prev, status: 'START'}));
+  };
+
+  const enterWorld3Level1 = (fromWorld2Boss = false) => {
+    openLevelSelect();
+    gameAudio.resume();
+    customAudioManager.unlock({skipAutoMusic: true});
+    stopAllNaturalSfx();
+    customAudioManager.stopVoice();
+    customAudioManager.stopTitleSongImmediate();
+    customAudioManager.stopAllLevelMusicImmediate();
+    customAudioManager.stopBuiltInImmediate();
+    customAudioManager.setOnTitleScreen(false);
+    worldRef.current = createInitialWorld(1, 0, selectedHeroRef.current);
+    jungleLevel1Ref.current = createInitialJungleLevel1State(selectedHeroRef.current, fromWorld2Boss);
+    isWorld3JungleActiveRef.current = true;
+    setIsWorld3JungleActive(true);
+    beginWalletRun(WORLD3_STAGE_IDS.level1);
+    setRunBreakdown(getRunBreakdown());
+    runWonRef.current = false;
+    wasJumpDownRef.current = false;
+    lastTouchJumpTapRef.current = 0;
+    touchRef.current.held = {};
+    touchRef.current.taps = {};
+    setHudHearts(JUNGLE_STARTING_HEARTS);
+    setHudStars([false, false, false]);
+    setHudStomps(0);
+    setHudHasCheckpoint(false);
+    const fresh: GameState = {status: 'PLAYING', level: 1, score: 0, lives: JUNGLE_STARTING_HEARTS};
+    gameStateRef.current = fresh;
+    setGameState(fresh);
   };
 
   return (
@@ -11432,9 +11548,14 @@ export default function App() {
             )}
           </div>
 
-          {/* Center group: Star Town OR Stars (Practice) OR Boss 3-Layer Bar (Level 4) OR World 2 OR Level + Stomp Count */}
+          {/* Center group: stage-specific HUD */}
           <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 min-w-0">
-            {inStarTown ? (
+            {isWorld3JungleActive ? (
+              <>
+                <span className="text-xs font-bold text-[#325b44]">Tanglewood Jungle</span>
+                {hudStars.map((filled, idx) => <SketchStarIcon key={idx} filled={filled} size={19} />)}
+              </>
+            ) : inStarTown ? (
               <>
                 <span
                   className="px-2 py-0.5 rounded-full border-2 border-[#325b44] bg-[#c7e9d2] text-[#1e422e] text-[10px] sm:text-xs font-bold whitespace-nowrap"
@@ -11695,7 +11816,8 @@ export default function App() {
               </span>
             )}
 
-            {!inStarTown && (
+            {isWorld3JungleActive && <StarWalletPill balance={walletBalance} compact />}
+            {!inStarTown && !isWorld3JungleActive && (
               <>
                 <div
                   className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded-full border text-[10px] sm:text-xs font-bold whitespace-nowrap transition-colors ${
@@ -12395,6 +12517,22 @@ export default function App() {
                   </div>
                 </div>
 
+                <div className="mt-2 w-full rounded-xl border-2 border-[#2d2822] bg-[#e9f2e4] p-2.5 space-y-2">
+                  <div className="text-xs font-bold text-[#325b44]">World 3 — Tanglewood Jungle</div>
+                  <button type="button" data-testid="level-select-world3-level1"
+                    onClick={() => enterWorld3Level1(false)}
+                    className="w-full min-h-[48px] p-2 rounded-xl border-2 border-[#2d2822] bg-[#b9dfb0] text-[#2d2822] font-bold text-left shadow-[2px_3px_0_#2d2822]">
+                    Level 1 — Tanglewood Jungle
+                    <span className="flex items-center gap-2">
+                      <LevelSelectStars tier={levelStars.world3_level1 ?? 0} size={14} />
+                      {bestTimes.world3_level1 !== undefined && <span className="text-xs">Best {formatTime(bestTimes.world3_level1)}</span>}
+                    </span>
+                  </button>
+                  <div className="grid grid-cols-3 gap-1">
+                    {WORLD3_RESERVED_STAGES.map(stage => <div key={stage.id} aria-disabled="true" className="rounded-lg border border-[#2d2822]/50 bg-[#dfe6dc] p-1 text-[11px] text-center">{stage.label}<div>{stage.status === 'locked' ? 'Locked' : 'Coming soon'}</div></div>)}
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   onClick={() => {
@@ -12445,6 +12583,7 @@ export default function App() {
                   : 'Star Town — Shopping Village'}
               </p>
             )}
+            {isWorld3JungleActive && <p className="text-xs font-bold text-[#325b44]">World 3 — Tanglewood Jungle</p>}
             {isWorld2Active && (
               <p className="text-xs sm:text-sm [@media(max-height:450px)]:hidden font-bold text-[#5a5248] text-center">
                 {isWorld2Sewer
@@ -12503,7 +12642,9 @@ export default function App() {
                   onClick={() => {
                     gameAudio.playCrispClick();
                     setIsGameMenuOpen(false);
-                    if (isWorld2Sewer) {
+                    if (isWorld3JungleActive) {
+                      enterWorld3Level1(false);
+                    } else if (isWorld2Sewer) {
                       restartSewerLevel();
                     } else if (isWorld2Level1) {
                       enterWorld2Stage('world2_level1');
@@ -12617,6 +12758,11 @@ export default function App() {
                   onClick={() => {
                     gameAudio.playCrispClick();
                     setIsGameMenuOpen(false);
+                    if (isWorld3JungleActive && jungleLevel1Ref.current) {
+                      const j = jungleLevel1Ref.current;
+                      jungleLevel1Ref.current = {...j, playerX: j.activeRespawnX, playerY: j.activeRespawnY, vx: 0, vy: 0, onGround: false, coyoteSec: 0, jumpBufferSec: 0};
+                      return;
+                    }
                     const w = worldRef.current;
                     w.treehouse = createInitialTreehouse();
                     w.secretRoom = createInitialSecretRoom();
@@ -12641,6 +12787,11 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
+                  if (isWorld3JungleActive) {
+                    openLevelSelect();
+                    setStartView('main');
+                    return;
+                  }
                   clearHeroStompVoice(true);
                   defeatVoicePlayedForAttemptRef.current = false;
                   clearBossAudioTimersAndVoices(true);
@@ -12884,7 +13035,9 @@ export default function App() {
               Game Over
             </h2>
             <p className="text-base sm:text-lg [@media(max-height:450px)]:text-sm text-[#5a5248] text-center">
-              {isWorld2Sewer ? (
+              {isWorld3JungleActive ? (
+                <strong className="text-[#2d2822]">Tanglewood Jungle</strong>
+              ) : isWorld2Sewer ? (
                 <strong className="text-[#2d2822]">World 2 — Secret Sewer Level</strong>
               ) : isWorld2Rooftops ? (
                 <strong className="text-[#2d2822]">World 2 — Level 1: Rooftop Scramble</strong>
@@ -12910,7 +13063,9 @@ export default function App() {
               data-testid="start-button"
               onClick={() => {
                 gameAudio.playConfirmSelect();
-                if (isWorld2Sewer) {
+                if (isWorld3JungleActive) {
+                  enterWorld3Level1(false);
+                } else if (isWorld2Sewer) {
                   restartSewerLevel();
                 } else if (isWorld2Rooftops) {
                   restartRooftopScramble();
@@ -12956,6 +13111,11 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
+                  if (isWorld3JungleActive) {
+                    openLevelSelect();
+                    setStartView('main');
+                    return;
+                  }
                   clearHeroStompVoice(true);
                   defeatVoicePlayedForAttemptRef.current = false;
                   clearBossAudioTimersAndVoices(true);
@@ -13275,6 +13435,11 @@ export default function App() {
                 Level Select
               </button>
             </div>
+            <button type="button" data-testid="enter-world3-jungle-button"
+              onClick={() => enterWorld3Level1(true)}
+              className="w-full min-h-[48px] p-2 rounded-xl border-2 border-[#2d2822] bg-[#8fd18b] font-bold text-sm shadow-[2px_3px_0_#2d2822]">
+              Climb Hanging Vine → Tanglewood Jungle
+            </button>
           </div>
         </MenuOverlay>
       )}
@@ -13346,8 +13511,23 @@ export default function App() {
         </div>
       )}
 
+      {isWorld3JungleActive && gameState.status === 'VICTORY' && (
+        <MenuOverlay tone="victory" zIndex={45} backdropClassName="bg-[#233a27]/72">
+          <div className="w-full max-w-md max-h-[calc(100dvh-16px)] overflow-y-auto flex flex-col items-center bg-[#fffaf0] border-[3px] border-[#2d2822] rounded-2xl p-5 gap-3 shadow-[5px_6px_0_#2d2822]">
+            <h2 className="text-2xl font-bold text-[#3f7539]">Tanglewood Jungle Cleared!</h2>
+            <LevelSelectStars tier={jungleLevel1Ref.current?.starsEarned ?? 0} size={24} />
+            <VictoryRecordBadge runTimeSec={lastRunTimeSec} isNewRecord={lastRunIsNewRecord} />
+            <WalletBreakdownCard breakdown={runBreakdown} />
+            <p className="text-sm">World 3 — Level 2 coming soon!</p>
+            <div className="w-full grid grid-cols-2 gap-2">
+              <button type="button" autoFocus onClick={() => enterWorld3Level1(false)} className="min-h-[48px] rounded-xl border-2 border-[#2d2822] bg-[#f7c948] font-bold">Play Again</button>
+              <button type="button" onClick={openLevelSelect} className="min-h-[48px] rounded-xl border-2 border-[#2d2822] bg-[#dcebf2] font-bold">Level Select</button>
+            </div>
+          </div>
+        </MenuOverlay>
+      )}
       {/* VICTORY / LEVEL COMPLETE OVERLAY (Practice & Levels 1-3) */}
-      {(gameState.status === 'LEVEL_COMPLETE' ||
+      {!isWorld3JungleActive && (gameState.status === 'LEVEL_COMPLETE' ||
         (gameState.status === 'VICTORY' && !isBoss)) && (
         <MenuOverlay
           tone="victory"
