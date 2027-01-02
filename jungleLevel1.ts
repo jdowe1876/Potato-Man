@@ -2,9 +2,17 @@
 // Modular stage state, physics, collision, checkpoints, and hand-drawn canvas renderer.
 // Preserves all existing World 1/2 audio, save/sync code, and progression systems.
 
+import {drawHeroHat, HERO_TRAITS, type HatId} from './progression';
+import {getConfig} from './constants';
+import {
+  drawMonkeyAttack, drawMonkeyWarning, gripOffset, gripY, hangingMonkeys,
+  monkeyPose, monkeyScale, type MonkeyAttack,
+} from './jungleMonkeys';
+import {
+  dropWarning, groundPose, jungleGravity, landsOn, lungeWarning, stepBandits,
+  type Defeat, type Pursuit,
+} from './junglePursuit';
 import type {HeroKind} from './levelData';
-import type {HatId} from './progression';
-import {drawHeroHat} from './progression';
 import {drawShopArtwork, drawTanglewoodTradingPostExterior, TANGLEWOOD_TRADING_POST} from './tanglewoodTradingPost';
 import type {SpriteRenderer} from './SpriteRenderer';
 import {
@@ -105,6 +113,12 @@ export interface JungleLevel1State {
   vines: InteractiveVineRuntime[];
   playerVine: PlayerVineState;
   vineAirborne: boolean;
+  pursuit: Pursuit | null;
+  defeats: Defeat[];
+  dropNext: boolean;
+  monkeyAttack: MonkeyAttack;
+  invulnTimer: number;
+  monkeyHit: boolean;
   hearts: number;
   maxHearts: number;
   gameOver: boolean;
@@ -184,6 +198,12 @@ export function createInitialJungleLevel1State(
     vines: createInitialVineStates(),
     playerVine: createInitialPlayerVineState(),
     vineAirborne: false,
+    pursuit: null,
+    defeats: [],
+    dropNext: false,
+    monkeyAttack: {kind: 'waiting', remaining: 0},
+    invulnTimer: 0,
+    monkeyHit: false,
     hearts: JUNGLE_STARTING_HEARTS,
     maxHearts: JUNGLE_STARTING_HEARTS,
     gameOver: false,
@@ -230,8 +250,10 @@ export function stepJungleLevel1(
     return next;
   }
 
+  next.monkeyHit = false;
+  next.invulnTimer = Math.max(0, state.invulnTimer - dt);
   const moveSpeed = 270;
-  const gravity = 980;
+  const gravity = jungleGravity;
   const jumpVelocity = -510;
   const playerW = 34;
   const playerH = 44;
@@ -293,8 +315,7 @@ export function stepJungleLevel1(
     next.onGround = false;
     if (next.vy >= 0) {
       for (const p of next.platforms) {
-        const overlapsX = next.playerX + playerW > p.x + 4 && next.playerX < p.x + p.w - 4;
-        if (overlapsX && prevBottom <= p.y + 14 && nextBottom >= p.y) {
+        if (landsOn(p, next.playerX, playerW, prevBottom, nextBottom)) {
           next.playerY = p.y - playerH;
           next.vy = 0;
           next.onGround = true;
@@ -307,6 +328,8 @@ export function stepJungleLevel1(
 
   // Pit fall recovery: deduct 1 heart down to 0, triggering Game Over when depleted
   if (next.playerY > 620) {
+    next.pursuit = null;
+    next.monkeyAttack = {kind: 'waiting', remaining: 2};
     next.playerVine = {...createInitialPlayerVineState(), grabCooldown: 0.2};
     next.vineAirborne = false;
     next.hearts = Math.max(0, next.hearts - 1);
@@ -324,6 +347,23 @@ export function stepJungleLevel1(
     next.vx = 0;
     next.vy = 0;
     next.onGround = false;
+  } else {
+    const hit = stepBandits(state, next, dt, viewportWidth);
+    if (next.defeats.length > state.defeats.length) {
+      next.vy = input.jumpHeld ? getConfig('stompBounceBoostForce') as number
+        : (getConfig('stompBounceForce') as number) * HERO_TRAITS[next.hero].stompBounceMult;
+      next.onGround = false;
+      next.coyoteSec = 0;
+      next.jumpBufferSec = 0;
+    } else if (next.invulnTimer <= 1e-9 && hit) {
+      next.monkeyHit = true;
+      next.invulnTimer = getConfig('invulnerabilityDuration') as number;
+      next.hearts = Math.max(0, next.hearts - 1);
+      if (next.hearts === 0) {
+        next.gameOver = true;
+        return next;
+      }
+    }
   }
 
   // Checkpoints
@@ -632,14 +672,97 @@ function getJungleTreeArt(): HTMLImageElement | null {
   }
   return jungleTreeArt.complete &&
     jungleTreeArt.naturalWidth > 0 ? jungleTreeArt : null;
-}let jungleMonkeyArt: HTMLImageElement | null = null;
-function getJungleMonkeyArt(): HTMLImageElement | null {
-  if (typeof Image === 'undefined') return null;
-  if (jungleMonkeyArt === null) {
-    jungleMonkeyArt = new Image();
-    jungleMonkeyArt.src = './assets/jungle_monkey.png';
+}
+
+function loadMonkeyArt(frame: string) {
+  const art = new Image();
+  art.src = `./assets/spider_monkey_${frame}.png`;
+  return art;
+}
+
+let monkeyArt: Record<'hanging' | 'windup' | 'release' | 'drop' | 'run_1' | 'run_2' | 'defeated', HTMLImageElement> | undefined;
+
+function drawHangingMonkeys(ctx: CanvasRenderingContext2D, state: JungleLevel1State, width: number): void {
+  if (typeof Image === 'undefined') return;
+  monkeyArt ??= {
+    hanging: loadMonkeyArt('hanging'),
+    windup: loadMonkeyArt('windup'),
+    release: loadMonkeyArt('release'),
+    drop: loadMonkeyArt('drop'),
+    run_1: loadMonkeyArt('run_1'),
+    run_2: loadMonkeyArt('run_2'),
+    defeated: loadMonkeyArt('defeated'),
+  };
+  const {cameraX, elapsedSec, playerX, monkeyAttack} = state;
+  for (let i = 0; i < hangingMonkeys.length; i++) {
+    if (state.defeats.some(d => d.index === i)) continue;
+    const pursuit = state.pursuit?.index === i ? state.pursuit : null;
+    const pose = monkeyPose(i, elapsedSec, playerX + 17, monkeyAttack);
+    const {x, dx, dy, tilt, facing} = pose;
+    const frame = monkeyArt[pose.frame];
+    const art = frame.complete && frame.naturalWidth ? frame : monkeyArt.hanging;
+    if (!art.complete || !art.naturalWidth) continue;
+    if (x < cameraX - 160 || x > cameraX + width + 160) continue;
+    ctx.save();
+    ctx.translate(x, 0);
+    ctx.lineCap = 'round';
+    for (const grip of [-gripOffset, gripOffset]) {
+      const climbing = pursuit?.phase === 'climb';
+      const handX = climbing ? pursuit.x - x + grip : dx + grip * Math.cos(tilt);
+      const handY = climbing ? pursuit.feet - (1208 - gripY) * monkeyScale : dy + grip * Math.sin(tilt);
+      ctx.beginPath();
+      ctx.moveTo(grip, 0);
+      ctx.lineTo(handX, handY);
+      ctx.strokeStyle = '#354b27';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.strokeStyle = '#779438';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      for (const t of [0.28, 0.63]) {
+        drawJungleLeaf(ctx, grip + (handX - grip) * t, handY * t, 13, grip < 0 ? 2.6 : 0.55, '#73a35a');
+      }
+    }
+    if (pursuit && pursuit.phase !== 'warning') {
+      ctx.restore();
+      continue;
+    }
+    if (pursuit) drawMonkeyWarning(ctx, dx, dy - 31, dropWarning - pursuit.age);
+    ctx.translate(pose.pivotX - x, pose.pivotY);
+    ctx.rotate(pose.rotation);
+    ctx.scale(facing * monkeyScale, monkeyScale);
+    ctx.drawImage(art, art === frame ? -pose.gripX : -967, -gripY);
+    ctx.restore();
   }
-  return jungleMonkeyArt.complete && jungleMonkeyArt.naturalWidth > 0 ? jungleMonkeyArt : null;
+}
+
+function drawGroundBandits(ctx: CanvasRenderingContext2D, state: JungleLevel1State): void {
+  if (!monkeyArt) return;
+  const p = state.pursuit;
+  if (p && p.phase !== 'warning') {
+    const {frame, cx, foot, head} = groundPose(p);
+    const art = monkeyArt[frame];
+    if (art.complete && art.naturalWidth) {
+      ctx.save();
+      ctx.translate(p.x, p.feet);
+      ctx.scale(p.facing * monkeyScale, monkeyScale);
+      ctx.drawImage(art, -cx, -foot);
+      ctx.restore();
+    }
+    if (p.phase === 'prepare') drawMonkeyWarning(ctx, head.x, head.y - 52, lungeWarning - p.age);
+  }
+  const art = monkeyArt.defeated;
+  if (!art.complete || !art.naturalWidth) return;
+  for (const defeat of state.defeats) {
+    const age = state.elapsedSec - defeat.time;
+    if (age > 1.5) continue;
+    const fall = Math.max(0, age - 0.32);
+    ctx.save();
+    ctx.translate(defeat.x, defeat.y + jungleGravity * fall * fall / 2);
+    ctx.scale(defeat.facing * monkeyScale, monkeyScale);
+    ctx.drawImage(art, -570, -310);
+    ctx.restore();
+  }
 }
 
 function drawBackgroundWildlife(
@@ -651,122 +774,6 @@ function drawBackgroundWildlife(
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-
-  // Decorative animated monkeys hanging/swaying in the upper background canopy
-  const monkeyAnchors = [480, 1520, 2680, 3660];
-  const monkeyArt = getJungleMonkeyArt();
-  for (let i = 0; i < monkeyAnchors.length; i++) {
-    const mx = monkeyAnchors[i] - cameraX * 0.72;
-    if (mx < -90 || mx > width + 90) continue;
-    if (monkeyArt) {
-      // Swing like a pendulum, rotating around the raised hand, not the body's center.
-      const vineLength = 105 + (i % 2) * 22;
-      const theta = Math.sin(timeSec * 1.85 + i * 1.7) * .26;
-      const hx = mx + Math.sin(theta) * vineLength;
-      const hy = Math.cos(theta) * vineLength;
-      ctx.strokeStyle = '#416e32';
-      ctx.lineWidth = 4.4;
-      ctx.beginPath();
-      ctx.moveTo(mx, 0);
-      ctx.lineTo(hx, hy);
-      ctx.stroke();
-      for (let l = 1; l <= 3; l++) {
-        const t = l / 4;
-        drawJungleLeaf(ctx, mx + (hx - mx) * t, hy * t, 13, l % 2 ? -.35 : Math.PI + .35, '#73a35a');
-      }
-      const artH = 124 + (i % 2) * 7;
-      const artW = artH * monkeyArt.naturalWidth / monkeyArt.naturalHeight;
-      ctx.save();
-      ctx.translate(hx, hy);
-      ctx.rotate(-theta);
-      // Flip alternate instances; keep the gripping fist at the vine end.
-      if (i % 2) ctx.scale(-1, 1);
-      ctx.drawImage(monkeyArt, -artW * .79, -artH * .025, artW, artH);
-      ctx.restore();
-      continue;
-    }
-    // Preserve the original decorative drawing as an offline/missing-image fallback.
-    const sway = Math.sin(timeSec * 1.9 + i * 1.7) * 16;
-    const my = 122 + Math.abs(Math.cos(timeSec * 1.9 + i * 1.7)) * 10;
-
-    ctx.strokeStyle = '#4c7a42';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(mx, 0);
-    ctx.lineTo(mx + sway * 0.6, my - 24);
-    ctx.stroke();
-
-    // Curled tail
-    ctx.strokeStyle = '#6c4930';
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.moveTo(mx + sway, my + 8);
-    ctx.quadraticCurveTo(mx + sway + 28, my - 4, mx + sway + 22, my - 26);
-    ctx.stroke();
-
-    // Body, swinging arms and feet; purely decorative wildlife.
-    ctx.strokeStyle = '#6c4930';
-    ctx.lineWidth = 5;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(mx + sway * 0.6, my - 24);
-    ctx.quadraticCurveTo(mx + sway - 23, my - 19, mx + sway - 11, my + 9);
-    ctx.moveTo(mx + sway + 8, my + 9);
-    ctx.quadraticCurveTo(mx + sway + 24, my - 11, mx + sway + 15, my - 20);
-    ctx.stroke();
-    ctx.fillStyle = '#8b5e3c';
-    ctx.strokeStyle = '#2d2822';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(mx + sway, my + 20, 10, 14, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#e7c59c';
-    ctx.beginPath();
-    ctx.ellipse(mx + sway, my + 21, 6, 9, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#6c4930';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(mx + sway - 5, my + 30);
-    ctx.lineTo(mx + sway - 12, my + 39);
-    ctx.moveTo(mx + sway + 5, my + 30);
-    ctx.lineTo(mx + sway + 12, my + 39);
-    ctx.stroke();
-
-    // Body & head
-    ctx.fillStyle = '#8b5e3c';
-    ctx.strokeStyle = '#2d2822';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.ellipse(mx + sway, my, 15, 18, sway * 0.015, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Ears & face
-    ctx.fillStyle = '#e7c59c';
-    ctx.beginPath();
-    ctx.arc(mx + sway - 14, my - 3, 5.5, 0, Math.PI * 2);
-    ctx.arc(mx + sway + 14, my - 3, 5.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(mx + sway, my + 2, 10, 9, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Eyes & grin
-    ctx.fillStyle = '#2d2822';
-    ctx.beginPath();
-    ctx.arc(mx + sway - 3.5, my, 1.8, 0, Math.PI * 2);
-    ctx.moveTo(mx + sway + 5.3, my);
-    ctx.arc(mx + sway + 3.5, my, 1.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#2d2822';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(mx + sway, my + 4, 4.2, 0.15, Math.PI - 0.15);
-    ctx.stroke();
-  }
 
   // Tropical birds gliding across the canopy
   for (let i = 0; i < 4; i++) {
@@ -952,6 +959,8 @@ export function renderJungleLevel1(
       ctx.stroke();
     }
   }
+
+  drawHangingMonkeys(ctx, state, width);
 
   // Organic hand-drawn platforms
   for (const p of state.platforms) {
@@ -1150,6 +1159,12 @@ export function renderJungleLevel1(
   ctx.stroke();
 
   renderInteractiveVines(ctx, state.vines, state.playerVine, timeSec);
+
+  drawGroundBandits(ctx, state);
+  drawMonkeyAttack(ctx, state.monkeyAttack, state.elapsedSec, state.playerX + 17);
+  if (!state.gameOver && state.invulnTimer > 0 && Math.floor(state.invulnTimer * 10) % 2) {
+    ctx.globalAlpha *= 0.5;
+  }
 
   // Hero (Potato or Carrot): animated SpriteRenderer + hat when available, fallback silhouette otherwise
   const isCarrot = state.hero === 'carrot';

@@ -5120,7 +5120,17 @@ export default function App() {
       }, dt, canvasWidth / canvasHeight * 640);
       jungleLevel1Ref.current = next;
       updateJungleAmbience(next.playerX);
-      if (next.hearts < jungle.hearts) {
+      if (next.defeats.length > jungle.defeats.length) {
+        const defeat = next.defeats[next.defeats.length - 1];
+        gameAudio.playSquishyBop();
+        if (jumpHeld) gameAudio.playSuperBounceBoing();
+        if (awardEnemyDefeat(`w3_l1:spider_monkey_${defeat.index}`)) {
+          setRunBreakdown(getRunBreakdown());
+        }
+      }
+      if (next.monkeyHit) {
+        gameAudio.playSideBumpBonk();
+      } else if (next.hearts < jungle.hearts) {
         onJungleRespawn(next.playerX);
       } else {
         const beforeVine = jungle.playerVine.activeVineId;
@@ -13008,7 +13018,7 @@ export default function App() {
                     if (isWorld3JungleActive && jungleLevel1Ref.current) {
                       const j = jungleLevel1Ref.current;
                       onJungleRespawn(j.activeRespawnX);
-                      jungleLevel1Ref.current = {...j, playerX: j.activeRespawnX, playerY: j.activeRespawnY, vx: 0, vy: 0, onGround: false, coyoteSec: 0, jumpBufferSec: 0, playerVine: {...createInitialPlayerVineState(), grabCooldown: 0.2}, vineAirborne: false};
+                      jungleLevel1Ref.current = {...j, pursuit: null, monkeyAttack: {kind: 'waiting', remaining: 2}, playerX: j.activeRespawnX, playerY: j.activeRespawnY, vx: 0, vy: 0, onGround: false, coyoteSec: 0, jumpBufferSec: 0, playerVine: {...createInitialPlayerVineState(), grabCooldown: 0.2}, vineAirborne: false};
                       jungleVineHudRef.current = 'hidden';
                       setJungleVineHud('hidden');
                       return;
