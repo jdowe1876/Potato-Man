@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {bananaCapacity, bananaUrl} from './jungleBananas';
 import {AudioSetupModal} from './AudioSetupModal';
 import {
   BGM_PRACTICE_URL,
@@ -1880,6 +1881,45 @@ function rectsOverlap(
   return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
 }
 
+function BananaThrowButton({onThrow}: {onThrow: (up: boolean) => void}) {
+  const gesture = useRef<{id: number; y: number} | null>(null);
+  return (
+    <button
+      type="button"
+      aria-label="Throw banana. Swipe up for a high throw."
+      className="absolute pointer-events-auto touch-none select-none active:scale-90"
+      style={{right: 122, bottom: 'calc(30px + env(safe-area-inset-bottom, 0px))',
+        width: 76, height: 76, WebkitTouchCallout: 'none'}}
+      onContextMenu={e => e.preventDefault()}
+      onPointerDown={e => {
+        e.stopPropagation();
+        if (gesture.current) return;
+        gesture.current = {id: e.pointerId, y: e.clientY};
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // A tap can still finish on the button without pointer capture.
+        }
+      }}
+      onPointerCancel={e => {
+        if (gesture.current?.id === e.pointerId) gesture.current = null;
+      }}
+      onPointerUp={e => {
+        e.stopPropagation();
+        const start = gesture.current;
+        if (start?.id !== e.pointerId) return;
+        gesture.current = null;
+        onThrow(start.y - e.clientY >= 22);
+      }}
+      onLostPointerCapture={e => {
+        if (gesture.current?.id === e.pointerId) gesture.current = null;
+      }}>
+      <img src={bananaUrl} alt="" draggable={false} className="w-full h-full object-contain pointer-events-none"
+        style={{filter: 'drop-shadow(0 0 3px #fffaf0) drop-shadow(1px 2px 1px #372210)'}} />
+    </button>
+  );
+}
+
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stepperRef = useRef<ReturnType<typeof createFixedStepper>>();
@@ -2065,7 +2105,10 @@ export default function App() {
 
   // --- TOUCH STATE ---
   const touchRef = useRef(createTouchState());
+  const [bananaCount, setBananaCount] = useState(0);
+  const pendingThrow = useRef<'forward' | 'up' | null>(null);
   const clearHeldControlsForShop = useCallback(() => {
+    pendingThrow.current = null;
     jumpKeysHeldRef.current.clear();
     spaceKeyDownRef.current = false;
     wasJumpDownRef.current = false;
@@ -3191,6 +3234,16 @@ export default function App() {
       return null;
     };
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.code === 'KeyF' || e.key === 'f' || e.key === 'F') &&
+          !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey &&
+          isWorld3JungleActiveRef.current && gameStateRef.current.status === 'PLAYING' &&
+          !isGameMenuOpenRef.current && !isHowToPlayOpenRef.current && !isTradingPostOpenRef.current &&
+          jungleLevel1Ref.current?.bananas.count) {
+        e.preventDefault();
+        pendingThrow.current = jumpKeysHeldRef.current.has('ArrowUp') || jumpKeysHeldRef.current.has('KeyW')
+          ? 'up' : 'forward';
+        return;
+      }
       const jk = getJumpKeyId(e);
       if (jk) {
         jumpKeysHeldRef.current.add(jk);
@@ -3270,12 +3323,14 @@ export default function App() {
       starTownInteractKeyHeldRef.current.delete(code);
     };
     const onBlur = () => {
+      pendingThrow.current = null;
       spaceKeyDownRef.current = false;
       jumpKeysHeldRef.current.clear();
       starTownInteractKeyHeldRef.current.clear();
     };
     const onVisibility = () => {
       if (document.hidden) {
+        pendingThrow.current = null;
         spaceKeyDownRef.current = false;
         jumpKeysHeldRef.current.clear();
         starTownInteractKeyHeldRef.current.clear();
@@ -5092,6 +5147,8 @@ export default function App() {
     const jungle = jungleLevel1Ref.current;
     if (isTradingPostOpenRef.current && jungle) { pauseJungleAmbience(); return; }
     if (isWorld3JungleActiveRef.current && jungle) {
+      const throwAim = pendingThrow.current;
+      pendingThrow.current = null;
       if (gameStateRef.current.status !== 'PLAYING' || isGameMenuOpenRef.current || isHowToPlayOpenRef.current) return;
       if (jungleArrivalFadeRef.current > 0) {
         jungleArrivalFadeRef.current = Math.max(0, jungleArrivalFadeRef.current - dt * 1.6);
@@ -5106,7 +5163,7 @@ export default function App() {
       const grabTap = (t.taps.vineUp ?? 0) > lastVineGrabTapRef.current;
       lastVineGrabTapRef.current = t.taps.vineUp ?? 0;
       const jumpPressed = (jumpHeld && !wasJumpDownRef.current) || touchTap ||
-        (keyboardUp && !wasJungleUpRef.current && !jungle.playerVine.activeVineId &&
+        (keyboardUp && !throwAim && !wasJungleUpRef.current && !jungle.playerVine.activeVineId &&
           !jungle.playerVine.nearVineId && !jungle.vineAirborne);
       wasJungleUpRef.current = keyboardUp;
       wasJumpDownRef.current = jumpHeld;
@@ -5116,14 +5173,16 @@ export default function App() {
         up: keyboardUp || Boolean(t.held.vineUp),
         down: Boolean(input.actions.down || t.held.vineDown),
         grabPressed: grabTap,
+        throwPressed: throwAim !== null, throwUp: throwAim === 'up',
         jumpPressed, jumpHeld,
       }, dt, canvasWidth / canvasHeight * 640);
       jungleLevel1Ref.current = next;
       updateJungleAmbience(next.playerX);
-      if (next.defeats.length > jungle.defeats.length) {
-        const defeat = next.defeats[next.defeats.length - 1];
+      if (next.bananas.count !== jungle.bananas.count) setBananaCount(next.bananas.count);
+      for (let i = jungle.defeats.length; i < next.defeats.length; i++) {
+        const defeat = next.defeats[i];
         gameAudio.playSquishyBop();
-        if (jumpHeld) gameAudio.playSuperBounceBoing();
+        if (defeat.cause === 'stomp' && jumpHeld) gameAudio.playSuperBounceBoing();
         if (awardEnemyDefeat(`w3_l1:spider_monkey_${defeat.index}`)) {
           setRunBreakdown(getRunBreakdown());
         }
@@ -11639,6 +11698,8 @@ export default function App() {
       jungleArrivalFadeRef.current = 1;
     }
     jungleLevel1Ref.current = initialJungle;
+    setBananaCount(0);
+    pendingThrow.current = null;
     jungleVineHudRef.current = 'hidden';
     setJungleVineHud('hidden');
     wasJungleUpRef.current = false;
@@ -11758,6 +11819,14 @@ export default function App() {
                     />
                   );
                 })}
+                {isWorld3JungleActive && (
+                  <span className="inline-flex items-center font-bold text-sm text-[#523615] ml-1"
+                    title="Throw: F · Aim high: ↑ + F or swipe up"
+                    aria-label={`${bananaCount} of ${bananaCapacity} bananas`}>
+                    <img src={bananaUrl} alt="" className="w-6 h-6 object-contain" />
+                    {bananaCount}/{bananaCapacity}
+                  </span>
+                )}
                 {hudGoldenShield && (
                   <span
                     className="inline-flex items-center justify-center w-5 h-5 rounded-full border-2 border-[#9a6800] bg-[#ffe888] shadow-[1px_1px_0_#2d2822] shrink-0"
@@ -12257,6 +12326,11 @@ export default function App() {
                       {jungleVineHud === 'holding' ? 'UP ↑' : 'GRAB'}
                     </HoldButton>
                   </div>
+                )}
+                {isWorld3JungleActive && !isTradingPostOpen && bananaCount > 0 && (
+                  <BananaThrowButton onThrow={up => {
+                    pendingThrow.current = up || touchRef.current.held.vineUp ? 'up' : 'forward';
+                  }} />
                 )}
                 {/* Right thumb: Jump HoldButton */}
                 <div

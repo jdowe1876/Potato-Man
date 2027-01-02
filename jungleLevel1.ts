@@ -3,6 +3,7 @@
 // Preserves all existing World 1/2 audio, save/sync code, and progression systems.
 
 import {drawHeroHat, HERO_TRAITS, type HatId} from './progression';
+import {drawPlayerBananas, emptyBananas, type Bananas} from './jungleBananas';
 import {getConfig} from './constants';
 import {
   drawMonkeyAttack, drawMonkeyWarning, gripOffset, gripY, hangingMonkeys,
@@ -96,6 +97,8 @@ export interface JungleInputState {
   up?: boolean;
   down?: boolean;
   grabPressed?: boolean;
+  throwPressed?: boolean;
+  throwUp?: boolean;
 }
 
 export interface JungleLevel1State {
@@ -113,6 +116,7 @@ export interface JungleLevel1State {
   vines: InteractiveVineRuntime[];
   playerVine: PlayerVineState;
   vineAirborne: boolean;
+  bananas: Bananas;
   pursuit: Pursuit | null;
   defeats: Defeat[];
   dropNext: boolean;
@@ -198,6 +202,7 @@ export function createInitialJungleLevel1State(
     vines: createInitialVineStates(),
     playerVine: createInitialPlayerVineState(),
     vineAirborne: false,
+    bananas: emptyBananas(),
     pursuit: null,
     defeats: [],
     dropNext: false,
@@ -239,6 +244,7 @@ export function stepJungleLevel1(
   const dt = Math.min(Math.max(dtSec, 0), 0.05);
   const next: JungleLevel1State = {
     ...state,
+    bananas: {...state.bananas},
     vines: state.vines.map(vine => ({...vine})),
     playerVine: {...state.playerVine},
     checkpoints: state.checkpoints.map((c) => ({...c})),
@@ -348,8 +354,8 @@ export function stepJungleLevel1(
     next.vy = 0;
     next.onGround = false;
   } else {
-    const hit = stepBandits(state, next, dt, viewportWidth);
-    if (next.defeats.length > state.defeats.length) {
+    const hit = stepBandits(state, next, dt, viewportWidth, input);
+    if (next.defeats.length > state.defeats.length && next.defeats[next.defeats.length - 1].cause === 'stomp') {
       next.vy = input.jumpHeld ? getConfig('stompBounceBoostForce') as number
         : (getConfig('stompBounceForce') as number) * HERO_TRAITS[next.hero].stompBounceMult;
       next.onGround = false;
@@ -1161,6 +1167,7 @@ export function renderJungleLevel1(
   renderInteractiveVines(ctx, state.vines, state.playerVine, timeSec);
 
   drawGroundBandits(ctx, state);
+  drawPlayerBananas(ctx, state);
   drawMonkeyAttack(ctx, state.monkeyAttack, state.elapsedSec, state.playerX + 17);
   if (!state.gameOver && state.invulnTimer > 0 && Math.floor(state.invulnTimer * 10) % 2) {
     ctx.globalAlpha *= 0.5;

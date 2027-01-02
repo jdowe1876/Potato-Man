@@ -1,3 +1,4 @@
+import {drawBanana} from './jungleBananas';
 import type {JungleRectPlatform} from './jungleLevel1';
 
 // Independent of the player's climbable vines.
@@ -68,7 +69,7 @@ function touches(x: number, y: number, rect: Rect, reach = radius) {
 export function stepMonkeyAttack(
   attack: MonkeyAttack, elapsed: number, dt: number, player: Rect,
   platforms: readonly JungleRectPlatform[], cameraX: number, width: number, defeated: readonly {index: number}[] = [],
-): {attack: MonkeyAttack; hit: boolean} {
+): {attack: MonkeyAttack; hit: boolean; landing?: {x: number; y: number}} {
   const targetX = player.x + player.w / 2;
   const targetY = player.y + player.h / 2;
   if (attack.kind === 'waiting') {
@@ -117,34 +118,18 @@ export function stepMonkeyAttack(
     x += attack.vx * h;
     y += (vy + gravity * h / 2) * h;
     vy += gravity * h;
-    if (attack.age + (i + 1) * h >= 3 || platforms.some(p => touches(x, y, p))) {
+    if (attack.age + (i + 1) * h >= 3) return {attack: cooldown, hit: false};
+    const surface = platforms.find(p => touches(x, y, p));
+    if (surface) {
+      if (vy > 0 && y <= surface.y) {
+        const center = Math.max(surface.x + 14, Math.min(x, surface.x + surface.w - 14));
+        return {attack: cooldown, hit: false, landing: {x: center, y: surface.y}};
+      }
       return {attack: cooldown, hit: false};
     }
     if (touches(x, y, player)) return {attack: cooldown, hit: true};
   }
   return {attack: {...attack, x, y, vy, age: attack.age + dt}, hit: false};
-}
-
-function drawBanana(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  ctx.fillStyle = '#ffdb35';
-  ctx.strokeStyle = '#472d18';
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  ctx.moveTo(-14, -6);
-  ctx.bezierCurveTo(-11, 14, 10, 15, 14, -5);
-  ctx.lineTo(11, -7);
-  ctx.quadraticCurveTo(2, 5, -11, -8);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(-12, -7);
-  ctx.lineTo(-14, -11);
-  ctx.stroke();
-  ctx.restore();
 }
 
 export function drawMonkeyAttack(ctx: CanvasRenderingContext2D, attack: MonkeyAttack, elapsed: number, playerCenterX: number) {

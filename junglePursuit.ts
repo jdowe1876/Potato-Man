@@ -1,4 +1,5 @@
-import type {JungleLevel1State, JungleRectPlatform} from './jungleLevel1';
+import {dropBanana, stepBananas} from './jungleBananas';
+import type {JungleInputState, JungleLevel1State, JungleRectPlatform} from './jungleLevel1';
 import {hangingMonkeys, monkeyPose, monkeyScale, spritePoint, stepMonkeyAttack} from './jungleMonkeys';
 
 type Phase = 'warning' | 'drop' | 'land' | 'run' | 'prepare' | 'lunge' | 'recover' | 'return' | 'climb';
@@ -20,6 +21,7 @@ export interface Pursuit {
 }
 
 export interface Defeat {
+  cause: 'stomp' | 'banana';
   index: number;
   x: number;
   y: number;
@@ -185,8 +187,30 @@ export function banditBody(s: JungleLevel1State, index: number) {
   return {head: spritePoint(pose, 760, 505), body: spritePoint(pose, 640, 735)};
 }
 
+function defeatBandit(s: JungleLevel1State, index: number, cause: Defeat['cause']) {
+  const {head, body} = banditBody(s, index);
+  const facing = s.pursuit?.index === index ? s.pursuit.facing : s.playerX + 17 < body.x ? -1 : 1;
+  s.defeats = [...s.defeats, {index, cause, x: head.x, y: head.y, time: s.elapsedSec, facing}];
+  if (s.pursuit?.index === index) s.pursuit = null;
+  if (s.monkeyAttack.kind === 'waiting' || s.monkeyAttack.index === index) {
+    s.monkeyAttack = {kind: 'waiting', remaining: 2.5};
+  }
+}
+
+function strikeBandit(s: JungleLevel1State, x: number, y: number) {
+  for (let index = 0; index < hangingMonkeys.length; index++) {
+    if (s.defeats.some(d => d.index === index)) continue;
+    const {head, body} = banditBody(s, index);
+    if (Math.hypot(x - head.x, y - head.y) <= 30 || Math.hypot(x - body.x, y - body.y) <= 27) {
+      defeatBandit(s, index, 'banana');
+      return true;
+    }
+  }
+  return false;
+}
+
 // Only mutate the new step's state. Defeated IDs stay in the run after the sprite falls away.
-export function stepBandits(prev: JungleLevel1State, s: JungleLevel1State, dt: number, width: number) {
+export function stepBandits(prev: JungleLevel1State, s: JungleLevel1State, dt: number, width: number, input: JungleInputState) {
   const player = {x: s.playerX, y: s.playerY, w: 34, h: 44};
   const target = player.x + 17;
   const safe = protectedArea(s, target);
@@ -194,14 +218,16 @@ export function stepBandits(prev: JungleLevel1State, s: JungleLevel1State, dt: n
   if (s.pursuit) {
     s.pursuit = advancePursuit(s, {...s.pursuit}, target, dt);
     if (!s.pursuit) s.monkeyAttack = {kind: 'waiting', remaining: 1.5};
-  } else if (safe) {
+  } else if (safe && s.monkeyAttack.kind !== 'flight') {
     const cooldown = s.monkeyAttack.kind === 'waiting' ? s.monkeyAttack.remaining - dt : 0;
     s.monkeyAttack = {kind: 'waiting', remaining: Math.max(0.6, cooldown)};
   } else {
     const result = stepMonkeyAttack(s.monkeyAttack, s.elapsedSec, dt, player,
       s.platforms, s.cameraX, width, s.defeats);
     s.monkeyAttack = result.attack;
+    // An existing throw may still land while the hero is protected.
     hit = result.hit;
+    if (result.landing) dropBanana(s, result.landing);
     // Alternate throw and drop opportunities. Directly below a monkey, a
     // warned drop is possible even inside the minimum throwing distance.
     const ready = prev.monkeyAttack.kind === 'waiting' && prev.monkeyAttack.remaining <= dt;
@@ -222,6 +248,8 @@ export function stepBandits(prev: JungleLevel1State, s: JungleLevel1State, dt: n
       s.dropNext = true;
     }
   }
+  stepBananas(s, dt, Boolean(input.throwPressed), Boolean(input.throwUp || input.up),
+    (x, y) => strikeBandit(s, x, y));
   if (safe) return false;
 
   for (let index = 0; index < hangingMonkeys.length; index++) {
@@ -236,12 +264,7 @@ export function stepBandits(prev: JungleLevel1State, s: JungleLevel1State, dt: n
     const descending = s.playerY > prev.playerY && (s.vy > 0 || (s.onGround && !prev.onGround));
     if (!s.playerVine.activeVineId && descending && prev.playerY + 44 <= oldHead.y - 14 &&
         bottom >= top - 2 && player.y < head.y && Math.abs(target - head.x) < 36) {
-      s.defeats = [...s.defeats, {index, x: head.x, y: head.y, time: s.elapsedSec,
-        facing: s.pursuit?.index === index ? s.pursuit.facing : target < body.x ? -1 : 1}];
-      if (s.pursuit?.index === index) s.pursuit = null;
-      if (s.monkeyAttack.kind === 'waiting' || s.monkeyAttack.index === index) {
-        s.monkeyAttack = {kind: 'waiting', remaining: 2.5};
-      }
+      defeatBandit(s, index, 'stomp');
       s.playerY = Math.min(s.playerY, top - player.h);
       return false;
     }
