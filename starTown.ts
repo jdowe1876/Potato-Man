@@ -20,11 +20,14 @@ import {playJumpWhoosh, playLandingThud} from './utils/naturalSfx';
 // Peaceful, sunlit, zero-enemy, zero-hazard side-scrolling sketchbook village!
 // Coordinates align seamlessly with the game's 1376x768 canvas viewport.
 //
-// NO purchasing / prices / checkout yet (reserved for Phase 3).
+import {EXPLORER_HAT} from './shopItems';
+import type {ShopCatalog} from './shopSystem';
+
+export const SPUDS_CATALOG: ShopCatalog = {id: 'spuds_style', items: [EXPLORER_HAT]};
 // ============================================================================
 
 export type StarTownMode = 'village' | 'spuds_shop';
-export type StarTownInteractKind = 'enter_spuds' | 'exit_shop' | 'coming_soon' | null;
+export type StarTownInteractKind = 'enter_spuds' | 'exit_shop' | 'browse' | 'coming_soon' | null;
 
 export const STAR_TOWN_LAYOUT = {
   viewW: 1376,
@@ -42,7 +45,7 @@ export const STAR_TOWN_LAYOUT = {
   interactRadius: 125,
 } as const;
 
-export interface StorefrontDef {
+export interface StorefrontDef extends ShopCatalog {
   id: 'spuds_style' | 'happy_feet' | 'windup_garage' | 'golden_emporium';
   assetId: StarTownAssetId;
   name: string;
@@ -61,6 +64,7 @@ export interface StorefrontDef {
 export const STAR_TOWN_SHOPS: readonly StorefrontDef[] = [
   {
     id: 'spuds_style',
+    items: SPUDS_CATALOG.items,
     assetId: 'shop_spuds_style',
     name: "Spud's Style Shop",
     signText: "Spud's Style Shop",
@@ -82,6 +86,7 @@ export const STAR_TOWN_SHOPS: readonly StorefrontDef[] = [
   },
   {
     id: 'happy_feet',
+    items: [],
     assetId: 'shop_happy_feet',
     name: 'Happy Feet',
     signText: 'Happy Feet',
@@ -104,6 +109,7 @@ export const STAR_TOWN_SHOPS: readonly StorefrontDef[] = [
   },
   {
     id: 'windup_garage',
+    items: [],
     assetId: 'shop_windup_garage',
     name: 'The Wind-Up Garage',
     signText: 'Wind-Up Garage',
@@ -125,6 +131,7 @@ export const STAR_TOWN_SHOPS: readonly StorefrontDef[] = [
   },
   {
     id: 'golden_emporium',
+    items: [],
     assetId: 'shop_golden_emporium',
     name: 'Golden Star Emporium',
     signText: 'Golden Star Emporium',
@@ -601,6 +608,7 @@ export function updateStarTown(
     st.nearInteract =
       player.x <= STAR_TOWN_LAYOUT.spudsDoorExitTriggerX ? 'exit_shop' : null;
     st.nearShopkeeper = Math.abs(pCx - 700) <= 170;
+    if (st.nearShopkeeper) st.nearInteract = 'browse';
 
     if (input.interactJustPressed && st.nearInteract === 'exit_shop') {
       if (requestStarTownTransition(st, 'village')) {
@@ -1372,7 +1380,7 @@ function drawSpudsShopInterior(
   // 5. Active Hero (Potato or Carrot) standing comfortably on the foreground honey-oak floor!
   drawStarTownHero(ctx, player, hero, selectedHat, heroRenderer, assets, 0, st.time);
 
-  // 6. Friendly greeting speech bubble from the Turnip Tailor (strictly NO prices / buy buttons yet!)
+  // 6. Friendly greeting speech bubble from the Turnip Tailor
   if (st.nearShopkeeper) {
     drawSpeechBubble(
       ctx,

@@ -39,9 +39,10 @@ export interface StarWalletData {
   version: 1;
   balance: number;                       // Current spendable permanent stars
   lifetimeEarned: number;                // Total ever earned
-  lifetimeSpent: number;                 // Reserved for future stores (0 now)
-  ownedItems: string[];                  // Reserved for future clothing/merch/vehicles
-  equippedItems: Record<string, string>; // Reserved for future store slots
+  lifetimeSpent: number;
+  ownedItems: string[];
+  equippedItems: Record<string, string>;
+  quantities: Record<string, number>;
 }
 
 export interface RunStarBreakdown {
@@ -81,6 +82,7 @@ function createDefaultWallet(): StarWalletData {
     lifetimeSpent: 0,
     ownedItems: [],
     equippedItems: {},
+    quantities: {},
   };
 }
 
@@ -109,6 +111,10 @@ function toSafeNonNegInt(v: unknown): number {
   const n = Number(v);
   if (!Number.isFinite(n) || n < 0) return 0;
   return Math.floor(n);
+}
+
+function isInventoryId(id: string): boolean {
+  return Boolean(id.trim()) && !['__proto__', 'constructor', 'prototype'].includes(id);
 }
 
 function sanitizeWalletData(raw: unknown): StarWalletData {
@@ -142,6 +148,16 @@ function sanitizeWalletData(raw: unknown): StarWalletData {
     }
   }
 
+  const quantities: Record<string, number> = {};
+  if (isPlainObject(raw.quantities)) {
+    for (const [id, count] of Object.entries(raw.quantities)) {
+      if (isInventoryId(id) && !ownedItems.includes(id) &&
+          typeof count === 'number' && Number.isSafeInteger(count) && count > 0) {
+        quantities[id] = count;
+      }
+    }
+  }
+
   return {
     version: 1,
     balance,
@@ -149,6 +165,7 @@ function sanitizeWalletData(raw: unknown): StarWalletData {
     lifetimeSpent,
     ownedItems,
     equippedItems,
+    quantities,
   };
 }
 
@@ -265,6 +282,7 @@ export function loadWallet(): StarWalletData {
       ...memoryWallet,
       ownedItems: [...memoryWallet.ownedItems],
       equippedItems: {...memoryWallet.equippedItems},
+      quantities: {...memoryWallet.quantities},
     };
   }
   try {
@@ -277,6 +295,7 @@ export function loadWallet(): StarWalletData {
           ...memoryWallet,
           ownedItems: [...memoryWallet.ownedItems],
           equippedItems: {...memoryWallet.equippedItems},
+          quantities: {...memoryWallet.quantities},
         };
       }
     }
@@ -288,6 +307,7 @@ export function loadWallet(): StarWalletData {
     ...memoryWallet,
     ownedItems: [],
     equippedItems: {},
+    quantities: {},
   };
 }
 
@@ -316,6 +336,7 @@ export function getWalletSnapshot(): Readonly<StarWalletData> {
     lifetimeEarned: w.lifetimeEarned,
     lifetimeSpent: w.lifetimeSpent,
     ownedItems: Object.freeze([...w.ownedItems]) as unknown as string[],
+    quantities: Object.freeze({...w.quantities}),
     equippedItems: Object.freeze({...w.equippedItems}),
   });
 }
@@ -327,22 +348,46 @@ export function canAfford(cost: number): boolean {
   return getStarBalance() >= cost;
 }
 
-export function spendStars(cost: number, itemId?: string): boolean {
-  if (!Number.isFinite(cost) || cost <= 0 || !Number.isInteger(cost)) {
-    return false;
-  }
+// Commit payment and the inventory change together before notifying the HUD.
+export function spendStars(cost: number, itemId?: string, slot?: string, stack = false): boolean {
+  if (!canAfford(cost)) return false;
   const current = loadWallet();
-  if (current.balance < cost) {
-    return false;
+  if (itemId !== undefined) {
+    if (!isInventoryId(itemId) || (slot && !isInventoryId(slot)) || current.ownedItems.includes(itemId)) return false;
+    const count = Object.prototype.hasOwnProperty.call(current.quantities, itemId)
+      ? current.quantities[itemId] : 0;
+    if (stack) {
+      if (!Number.isSafeInteger(count + 1)) return false;
+      current.quantities = {...current.quantities, [itemId]: count + 1};
+    } else {
+      if (count) return false;
+      current.ownedItems.push(itemId);
+      if (slot) current.equippedItems[slot] = itemId;
+    }
   }
   current.balance -= cost;
   current.lifetimeSpent += cost;
-  if (typeof itemId === 'string' && itemId.trim().length > 0) {
-    if (!current.ownedItems.includes(itemId)) {
-      current.ownedItems.push(itemId);
-    }
-  }
   saveWallet(current);
+  notifyWalletListeners();
+  return true;
+}
+
+export function consumeItem(id: string): boolean {
+  const wallet = loadWallet();
+  if (!(wallet.quantities[id] > 0)) return false;
+  if (--wallet.quantities[id] === 0) delete wallet.quantities[id];
+  saveWallet(wallet);
+  notifyWalletListeners();
+  return true;
+}
+
+export function equipOwnedItem(slot: string, id?: string): boolean {
+  const wallet = loadWallet();
+  if (id && !wallet.ownedItems.includes(id)) return false;
+  if (wallet.equippedItems[slot] === id) return true;
+  if (id) wallet.equippedItems[slot] = id;
+  else delete wallet.equippedItems[slot];
+  saveWallet(wallet);
   notifyWalletListeners();
   return true;
 }

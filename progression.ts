@@ -2,7 +2,7 @@
 /* eslint-disable */
 import {THEME} from './constants';
 import {HeroKind} from './levelData';
-import {loadWallet} from './economy';
+import {equipOwnedItem, loadWallet} from './economy';
 import {LEVEL_STARS_STORAGE_KEY} from './rewards';
 
 // ============================================================================
@@ -297,6 +297,7 @@ export function saveSelectedHat(hatId: HatId): ProgressStore {
   const total = getTotalBestStars(current.stars);
   if (isHatUnlocked(hatId, total)) {
     current.selectedHat = hatId;
+    equipOwnedItem('hat', hatId === 'explorer' ? 'hat_explorer' : undefined);
     writeProgress(current);
   } else {
     current.selectedHat = validateSelectedHat(current.selectedHat, total);

@@ -50,7 +50,8 @@ import {
 } from './jungleLevel1';
 import {TanglewoodTradingPostModal} from './TanglewoodTradingPostModal';
 import {TANGLEWOOD_TRADING_POST} from './tanglewoodTradingPost';
-import {isPlayerNearShopEntrance} from './shopSystem';
+import {EXPLORER_HAT} from './shopItems';
+import {executeShopPurchase, isShopItemOwned, isPlayerNearShopEntrance} from './shopSystem';
 import {createInitialPlayerVineState} from './jungleVines';
 import {
   onJungleRespawn,
@@ -151,6 +152,7 @@ import {
   drawStarTown,
   isStarTownUnlocked,
   requestStarTownTransition,
+  SPUDS_CATALOG,
   STAR_TOWN_LAYOUT,
   StarTownInteractKind,
   StarTownMode,
@@ -2091,6 +2093,12 @@ export default function App() {
     gameAudio.resume();
     gameAudio.playCrispClick();
     const updated = saveSelectedHat(hatId);
+    selectedHatRef.current = updated.selectedHat;
+    setProgress(updated);
+  };
+  const equipShopItem = (slot: string, itemId: string) => {
+    if (slot !== 'hat' || itemId !== EXPLORER_HAT.ownedItemId) return;
+    const updated = saveSelectedHat('explorer');
     selectedHatRef.current = updated.selectedHat;
     setProgress(updated);
   };
@@ -5501,9 +5509,7 @@ export default function App() {
           },
         },
       );
-      if (st.nearInteract !== starTownNearInteract) {
-        setStarTownNearInteract(st.nearInteract);
-      }
+      setStarTownNearInteract(st.nearInteract);
       return;
     }
 
@@ -12204,6 +12210,27 @@ export default function App() {
             className="h-auto max-w-full max-h-full block shadow-[0_6px_28px_rgba(45,40,34,0.18)]"
           />
 
+          {inStarTown && starTownMode === 'spuds_shop' && starTownNearInteract === 'browse' &&
+            gameState.status === 'PLAYING' && !isGameMenuOpen && !isHowToPlayOpen && (
+              <div className="absolute left-1/2 -translate-x-1/2 z-30 pointer-events-auto"
+                style={{bottom: showTouchControls ? 'calc(118px + env(safe-area-inset-bottom, 0px))' : '28px'}}>
+                {SPUDS_CATALOG.items.map(item => {
+                  const owned = isShopItemOwned(item);
+                  const missing = item.price - walletBalance;
+                  return (
+                    <button key={item.id} type="button" disabled={owned || missing > 0}
+                      className="min-h-[48px] px-4 rounded-full border-[3px] border-[#224532] bg-[#b9e6c9] text-[#173624] font-bold text-sm whitespace-nowrap touch-manipulation"
+                      style={{fontFamily: THEME.fontDisplay}}
+                      onClick={() => executeShopPurchase(SPUDS_CATALOG, item, {
+                        hearts: 0, maxHearts: 0, onRestoreHearts: () => {}, onEquipItem: equipShopItem,
+                      })}>
+                      {item.name} · {owned ? 'Owned' : missing > 0 ? `Need ${missing} more ★ (${item.price} ★)` : `Buy (${item.price} ★)`}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
           {/* ACCESSIBLE STAR TOWN / SPUD'S STYLE SHOP ENTER & EXIT ACTION PILL
               Cleanly centered above bottom safe area, completely clear of Left/Right/Jump touch buttons! */}
           {inStarTown &&
@@ -12430,6 +12457,7 @@ export default function App() {
                     {HAT_DEFS.map((hat) => {
                       const unlocked = isHatUnlocked(hat.id, totalBestStars);
                       const active = unlocked && selectedHat === hat.id;
+                      const requirement = hat.id === 'explorer' ? `Shop · ${EXPLORER_HAT.price}★` : `${hat.requiredStars}★`;
                       return (
                         <button
                           key={hat.id}
@@ -12439,12 +12467,12 @@ export default function App() {
                           aria-label={
                             unlocked
                               ? `Equip ${hat.name}`
-                              : `${hat.name} locked, requires ${hat.requiredStars} stars`
+                              : `${hat.name} locked, requires ${requirement}`
                           }
                           title={
                             unlocked
                               ? hat.name
-                              : `${hat.name} — unlock at ${hat.requiredStars}★`
+                              : `${hat.name} — ${requirement}`
                           }
                           data-testid={`hat-select-${hat.id}`}
                           onClick={() => handleSelectHat(hat.id)}
@@ -12468,7 +12496,7 @@ export default function App() {
                           ) : (
                             <span className="inline-flex items-center gap-0.5 text-[9px] font-bold leading-none whitespace-nowrap text-[#6d6459]">
                               <Lock size={8} aria-hidden="true" />
-                              <span>{hat.requiredStars}★</span>
+                              <span>{requirement}</span>
                             </span>
                           )}
                         </button>
@@ -13198,7 +13226,7 @@ export default function App() {
             gameStateRef.current = {...gameStateRef.current, lives: newHearts};
             setHudHearts(newHearts);
             setGameState((prev) => ({...prev, lives: newHearts}));
-          }} onEquipItem={(_slot, itemId) => { if (itemId === 'hat_explorer') { const updated = saveSelectedHat('explorer'); selectedHatRef.current = updated.selectedHat; setProgress(updated); } }} onClose={closeTradingPost} />)}
+          }} onEquipItem={equipShopItem} onClose={closeTradingPost} />)}
       {isAudioSetupOpen && (
         <AudioSetupModal
           snapshot={customAudioSnap}

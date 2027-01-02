@@ -113,6 +113,12 @@ function readProgress(
   return {stars, bestTimes, goldenPencils, selectedHat};
 }
 
+// Legacy saves kept the active hat in progress, including badge rewards.
+function syncHatSlot(wallet: StarWalletData, progress: ProgressStore) {
+  if (progress.selectedHat === 'explorer') wallet.equippedItems.hat = EXPLORER_HAT_ITEM_ID;
+  else if (wallet.equippedItems.hat === EXPLORER_HAT_ITEM_ID) delete wallet.equippedItems.hat;
+}
+
 function readWallet(v: unknown): StarWalletData | null {
   if (
     !isObject(v) ||
@@ -125,6 +131,14 @@ function readWallet(v: unknown): StarWalletData | null {
     !isObject(v.equippedItems)
   )
     return null;
+  const quantities: Record<string, number> = {};
+  if (v.quantities !== undefined) {
+    if (!isObject(v.quantities)) return null;
+    for (const [id, count] of Object.entries(v.quantities)) {
+      if (!safeKey(id) || !id.trim() || !isCount(count) || !count || v.ownedItems.includes(id)) return null;
+      quantities[id] = count;
+    }
+  }
   const equippedItems: Record<string, string> = {};
   for (const [key, item] of Object.entries(v.equippedItems)) {
     if (!safeKey(key) || typeof item !== 'string' || !item) return null;
@@ -137,6 +151,7 @@ function readWallet(v: unknown): StarWalletData | null {
     lifetimeSpent: v.lifetimeSpent,
     ownedItems: [...new Set<string>(v.ownedItems)],
     equippedItems,
+    quantities,
   };
 }
 
@@ -223,6 +238,7 @@ export function loadSave(): PotatoSketchSaveV1 {
   base.progress = loadProgress();
   base.starsByLevel = {...base.progress.stars};
   base.wallet = loadWallet();
+  syncHatSlot(base.wallet, base.progress);
   base.totalStars = base.wallet.balance;
   return base;
 }
@@ -251,6 +267,7 @@ export function persistSave(
         lifetimeSpent: clean.wallet.lifetimeSpent,
         ownedItems: [...new Set<string>(clean.wallet.ownedItems)],
         equippedItems: {...clean.wallet.equippedItems},
+        quantities: {...clean.wallet.quantities},
       }
     : {
         ...currentWallet,
@@ -285,6 +302,7 @@ export function persistSave(
           getTotalBestStars(progress.stars),
         );
 
+  syncHatSlot(wallet, progress);
   const flags = Object.fromEntries(
     SECRET_KEYS.map((k) => [k, clean.secretFlags.includes(k)]),
   );

@@ -1,11 +1,12 @@
 // tslint:disable
 /* eslint-disable */
 import type {ShopAudioHooks, ShopDefinition, ShopItemDef} from './shopSystem';
+import {EXPLORER_HAT} from './shopItems';
 export const TANGLEWOOD_EXPLORER_HAT_ITEM_ID = 'hat_explorer';
 export const TANGLEWOOD_SHOP_ITEMS: readonly ShopItemDef[] = [
   { id: 'heart_refill', name: 'Heart Refill', price: 15, kind: 'heal_one', description: 'Restores one missing heart.', icon: 'heart' },
   { id: 'full_health', name: 'Full Health', price: 50, kind: 'heal_full', description: 'Restores all five hearts.', icon: 'hearts_full' },
-  { id: 'explorer_hat', name: 'Explorer Hat', price: 100, kind: 'equipment', description: 'Permanent equippable jungle explorer hat.', ownedItemId: TANGLEWOOD_EXPLORER_HAT_ITEM_ID, equipSlot: 'hat', icon: 'hat' },
+  EXPLORER_HAT,
   { id: 'jungle_boots', name: 'Jungle Boots', price: 150, kind: 'coming_soon', description: 'Future mud movement benefit.', icon: 'boots' },
   { id: 'vine_gloves', name: 'Vine Gloves', price: 200, kind: 'coming_soon', description: 'Future climbing enhancement.', icon: 'gloves' },
   { id: 'treasure_map', name: 'Treasure Map', price: 250, kind: 'coming_soon', description: 'Future hidden jungle adventure.', icon: 'map' },
